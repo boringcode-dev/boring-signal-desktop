@@ -91,7 +91,7 @@ attach `on_navigation` and `on_new_window` handlers.
 
 - Transparent borderless windows (`decorations: false`, `transparent(true)`, no
   shadow). The feed is 420×650 (420×640 off macOS): a 10px pointer strip above
-  640px of content. The settings window is 420×350 (420×340 off macOS). On macOS a
+  640px of content. The settings window is 420×320 (420×310 off macOS). On macOS a
   native `CAShapeLayer` mask on each webview's host view provides the rounded (12px)
   popover shape and the upward pointer. The mask is viewport-fixed, so it survives
   scrolling and clips dialog backdrops; the page is offset 10px and a fixed top band

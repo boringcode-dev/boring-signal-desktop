@@ -5,9 +5,9 @@ pub const MAIN_HEIGHT: f64 = 650.0;
 pub const MAIN_HEIGHT: f64 = 640.0;
 pub const SETTINGS_WIDTH: f64 = 420.0;
 #[cfg(target_os = "macos")]
-pub const SETTINGS_HEIGHT: f64 = 350.0;
+pub const SETTINGS_HEIGHT: f64 = 320.0;
 #[cfg(not(target_os = "macos"))]
-pub const SETTINGS_HEIGHT: f64 = 340.0;
+pub const SETTINGS_HEIGHT: f64 = 310.0;
 
 #[cfg(target_os = "macos")]
 const CORNER_RADIUS: f64 = 12.0;
