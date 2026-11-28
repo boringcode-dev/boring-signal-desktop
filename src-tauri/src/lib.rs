@@ -28,7 +28,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::set_autostart,
-            settings::reload_feed,
+            settings::open_login_items,
             settings::open_url,
             settings::hide_settings,
             settings::quit_app,
@@ -38,6 +38,7 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             window::create_main_window(app.handle(), app_url.clone())?;
+            settings::migrate_legacy_autostart(app.handle());
             window::create_settings_window(app.handle())?;
             tray::setup_tray(app.handle())?;
             Ok(())
