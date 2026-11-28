@@ -130,14 +130,14 @@ Artifacts land in `src-tauri/target/release/bundle/`.
 ### Install
 
 ```bash
-cp -R src-tauri/target/release/bundle/macos/signal.app /Applications/
-open /Applications/signal.app
+cp -R src-tauri/target/release/bundle/macos/boring-signal.app /Applications/
+open /Applications/boring-signal.app
 ```
 
 If the app is downloaded from a release and macOS quarantines it:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/signal.app
+xattr -dr com.apple.quarantine /Applications/boring-signal.app
 ```
 
 ---
