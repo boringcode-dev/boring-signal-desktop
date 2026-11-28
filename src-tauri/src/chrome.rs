@@ -3,11 +3,11 @@ pub const MAIN_WIDTH: f64 = 420.0;
 pub const MAIN_HEIGHT: f64 = 650.0;
 #[cfg(not(target_os = "macos"))]
 pub const MAIN_HEIGHT: f64 = 640.0;
-pub const SETTINGS_WIDTH: f64 = 380.0;
+pub const SETTINGS_WIDTH: f64 = 420.0;
 #[cfg(target_os = "macos")]
-pub const SETTINGS_HEIGHT: f64 = 400.0;
+pub const SETTINGS_HEIGHT: f64 = 350.0;
 #[cfg(not(target_os = "macos"))]
-pub const SETTINGS_HEIGHT: f64 = 390.0;
+pub const SETTINGS_HEIGHT: f64 = 340.0;
 
 #[cfg(target_os = "macos")]
 const CORNER_RADIUS: f64 = 12.0;
@@ -93,6 +93,32 @@ pub fn initialization_script() -> String {
     )
 }
 
+const CARD_CLICK_SCRIPT: &str = r#"(() => {
+  const root = document.documentElement;
+  const previewEnabled = () => root.classList.contains("is-article-preview-enabled");
+  addEventListener("click", (event) => {
+    if (previewEnabled()) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const card = target.closest(".item-card");
+    if (!card) return;
+    if (target.closest("button")) return;
+    const link = card.querySelector(".item-title a");
+    if (!link || !link.href) return;
+    event.preventDefault();
+    event.stopPropagation();
+    location.href = link.href;
+  }, true);
+})();"#;
+
+/// The feed window gets an extra click policy: with article preview disabled,
+/// any card click navigates to the article URL, which the Rust navigation
+/// handler turns into a default-browser open. With preview enabled the site's
+/// own preview handler keeps control.
+pub fn feed_initialization_script() -> String {
+    format!("{}\n{}", initialization_script(), CARD_CLICK_SCRIPT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +159,14 @@ mod tests {
         let css = css();
         assert!(css.contains(".site-footer"));
         assert!(css.contains("display: none !important"));
+    }
+
+    #[test]
+    fn feed_script_navigates_cards_when_preview_is_disabled() {
+        let script = feed_initialization_script();
+        assert!(script.contains(".item-card"));
+        assert!(script.contains("is-article-preview-enabled"));
+        assert!(!initialization_script().contains(".item-card"));
     }
 
     #[cfg(target_os = "macos")]
