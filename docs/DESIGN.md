@@ -126,10 +126,9 @@ that are all gated to the `settings` window label.
   LaunchAgent from 0.1.x is migrated once at launch, and is removed only after the
   modern item registers. If macOS requires approval, the panel reports it and
   offers a shortcut to System Settings → Login Items.
-- **About** links to signal.boringcode.dev, the GitHub repository, boringcode.dev,
-  and the contact email.
+- **About** shows the app version and links to signal.boringcode.dev, the GitHub
+  repository, boringcode.dev, and the contact email.
 - **Quit signal.** exits the app.
-- The header shows the app version from the package info.
 - Escape, or clicking outside, hides settings; opening one popover hides the other.
 
 The remote feed window has no IPC capability and cannot invoke any native command.
