@@ -48,8 +48,6 @@ $("open-feed").addEventListener("click", () =>
   run(() => invoke("open_url", { url: settings.feedUrl })),
 );
 
-$("close").addEventListener("click", () => invoke("hide_settings"));
-
 $("quit").addEventListener("click", () => invoke("quit_app"));
 
 document.querySelectorAll("[data-url]").forEach((element) => {

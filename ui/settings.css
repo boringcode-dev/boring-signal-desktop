@@ -98,28 +98,6 @@ body {
   font-size: 11px;
 }
 
-.icon-button {
-  appearance: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 17px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.icon-button:hover {
-  border-color: var(--border);
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
 .section {
   display: flex;
   flex-direction: column;
