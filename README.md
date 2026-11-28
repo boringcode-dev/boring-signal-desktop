@@ -35,6 +35,44 @@
 
 ---
 
+## Install
+
+Requires macOS 14 (Sonoma) or newer on Apple Silicon.
+
+### Homebrew
+
+Homebrew 7 requires trusting the third-party tap before loading the cask:
+
+```bash
+brew tap boringcode-dev/tap
+brew trust boringcode-dev/tap
+brew install --cask boringcode-dev/tap/boring-signal-desktop
+```
+
+The app is installed as `/Applications/boring-signal.app`. Upgrade with:
+
+```bash
+brew upgrade --cask boring-signal-desktop
+```
+
+Uninstall with `brew uninstall --cask boring-signal-desktop`; add `--zap` to
+remove the app's local web data as well.
+
+### Direct download
+
+Download `boring-signal_<version>_aarch64.dmg` from
+[Releases](https://github.com/boringcode-dev/boring-signal-desktop/releases),
+open the DMG, and copy **boring-signal.app** to Applications.
+
+The builds are not notarized. If macOS blocks the first launch, approve it in
+System Settings → Privacy & Security, or run:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/boring-signal.app"
+```
+
+---
+
 ## Features
 
 - **Menu-bar first** — no Dock icon, no app-switcher entry; lives in the menu bar.
@@ -127,17 +165,11 @@ npm run build       # all platform bundles for the current OS
 
 Artifacts land in `src-tauri/target/release/bundle/`.
 
-### Install
+### Install a local build
 
 ```bash
 cp -R src-tauri/target/release/bundle/macos/boring-signal.app /Applications/
 open /Applications/boring-signal.app
-```
-
-If the app is downloaded from a release and macOS quarantines it:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/boring-signal.app
 ```
 
 ---
