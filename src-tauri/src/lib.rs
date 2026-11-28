@@ -1,7 +1,10 @@
 pub mod navigation;
+mod state;
+mod tray;
 mod window;
 
 use navigation::app_url_from_env;
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -9,9 +12,29 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .manage(state::AppState::new(app_url.clone()))
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             window::create_main_window(app.handle(), app_url.clone())?;
+            tray::setup_tray(app.handle())?;
             Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                window::hide_window(window.app_handle());
+            }
+            tauri::WindowEvent::Focused(false) if !cfg!(debug_assertions) => {
+                window::hide_window(window.app_handle());
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
