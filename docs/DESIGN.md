@@ -89,29 +89,48 @@ attach `on_navigation` and `on_new_window` handlers.
 
 ### Window behavior
 
-- Transparent borderless window (`decorations: false`, `transparent(true)`, no
-  shadow), fixed logical size of 420×650: a 10px pointer strip above 640px of
-  content. A native `CAShapeLayer` mask on the webview's host view provides the
-  rounded (12px) popover shape and the upward pointer. The mask is viewport-fixed,
-  so it survives scrolling and clips dialog backdrops; the page is offset 10px and
-  a fixed top band keeps content out of the pointer.
+- Transparent borderless windows (`decorations: false`, `transparent(true)`, no
+  shadow). The feed is 420×650 (420×640 off macOS): a 10px pointer strip above
+  640px of content. The settings window is 380×460 (380×450 off macOS). On macOS a
+  native `CAShapeLayer` mask on each webview's host view provides the rounded (12px)
+  popover shape and the upward pointer. The mask is viewport-fixed, so it survives
+  scrolling and clips dialog backdrops; the page is offset 10px and a fixed top band
+  keeps content out of the pointer.
 - `always_on_top(true)`, `skip_taskbar(true)`, not resizable.
-- Created hidden at startup; the tray click shows it, positions it under the tray
-  icon (tauri-plugin-positioner, `TrayBottomCenter`), clamps it to the monitor, and
-  focuses it.
+- Created hidden at startup; the tray click shows the relevant window, positions it
+  under the tray icon (tauri-plugin-positioner, `TrayBottomCenter`), clamps it to
+  the monitor, and focuses it. The app is activated first so the Accessory app
+  actually becomes key; otherwise hide-on-blur would close the popover immediately.
 - Launching the app again, for example from Finder while Launch at Login is active,
-  exits the second instance immediately instead of adding a second tray icon
-  (tauri-plugin-single-instance).
+  exits the second instance and shows the existing feed popover instead of adding a
+  second tray icon (tauri-plugin-single-instance).
 - Any click that moves focus out of the app hides the window. Hide-on-blur is
   disabled in debug builds so the inspector/dev workflow is usable.
 - Tray icon is a monochrome template image so macOS renders it correctly in light
-  and dark menu bars. Left-click always toggles the window: show it when hidden,
-  hide it when open. Right-click always opens the menu. Menu items: Reload, Open in
-  Browser, Launch at Login (checkbox, via tauri-plugin-autostart), Quit.
+  and dark menu bars. Left-click toggles the feed window; right-click toggles the
+  settings window.
 - On macOS, set `ActivationPolicy::Accessory` in setup so no Dock icon is shown.
   The activation policy and the layer mask are the macOS-specific behaviors; the
   mask is the only piece Windows/Linux would need to replace with an equivalent
   region mask.
+
+### Settings
+
+Right-clicking the tray icon toggles a second transparent popover, `settings`, with
+the same rounded mask. It is a local page (`ui/settings.html`) and the only window
+with a Tauri capability; its script is bundled with esbuild and calls app commands
+that are all gated to the `settings` window label.
+
+- **Open on startup** toggles the OS login item through tauri-plugin-autostart and
+  reflects the actual state returned by the plugin.
+- **Reload feed** reloads the hidden feed window; **Open in browser** and the
+  developer/GitHub links open through the OS opener after an http(s) check.
+- **Quit signal.** exits the app.
+- The header shows the app version from the package info.
+- Escape, the close control, or clicking outside hides settings; opening one
+  popover hides the other.
+
+The remote feed window has no IPC capability and cannot invoke any native command.
 
 ### Feed freshness
 
@@ -123,10 +142,10 @@ popover is shown. The app records when the popover was hidden and applies one ru
 - Hidden for more than 10 minutes: reload the WebView as part of showing it, so the
   SSR page fetches the current feed. A wall-clock comparison also covers
   wake-from-sleep.
-- A popover left open for hours is not refreshed automatically; tray Reload and the
-  site's in-page refresh control cover that case.
+- A popover left open for hours is not refreshed automatically; the settings
+  window's Reload action and the site's in-page refresh control cover that case.
 
-Tray Reload always reloads, regardless of timing. The 10-minute threshold is a
+Settings Reload always reloads, regardless of timing. The 10-minute threshold is a
 single constant. Reloading is a page reload, so the web app's own caching and
 behavior apply unchanged.
 
@@ -173,38 +192,55 @@ separate from Safari's. No native storage is introduced in v1.
 ### Failure behavior
 
 - Window loads with the WebView's network state. If the site is unreachable, the
-  window shows the WebView's error surface; the tray menu's Reload retries. A
+  window shows the WebView's error surface; the settings Reload action retries. A
   polished offline/error page is out of scope for v1.
 - A failed external open is logged to stderr and otherwise ignored (no dialogs).
 
 ### Security posture
 
 - Remote content is treated as untrusted: no `withGlobalTauri`, no remote-domain IPC,
-  and a minimal capability set containing only the plugins the Rust side uses.
+  and no capability for the feed window.
+- Only the local settings window has a Tauri capability, and every app command it
+  can call checks the invoking window label.
 - Only `http(s)` URLs are ever handed to the OS opener.
-- Tauri's capabilities remain scoped to the main window; the site cannot invoke
-  native commands.
 - No secrets, tokens, or credentials are handled by the desktop app.
 
 ## Repository
 
 ```
 boring-signal-desktop/
-├── package.json                 # pinned @tauri-apps/cli, scripts: dev/build
+├── package.json                 # pinned CLI + esbuild; dev/build/build:ui scripts
 ├── README.md
+├── LICENSE
 ├── docs/
-│   └── DESIGN.md
+│   ├── DESIGN.md
+│   ├── IMPLEMENTATION-PLAN.md
+│   └── assets/
+├── ui/
+│   ├── settings.html
+│   ├── settings.css
+│   ├── settings-src.js          # bundled to ui/settings.js at build time
+│   └── signal.svg
+├── .github/workflows/
+│   ├── ci.yml
+│   └── release.yml
 └── src-tauri/
     ├── Cargo.toml               # tauri v2, tray-icon feature, plugins
     ├── build.rs
     ├── tauri.conf.json          # window defaults, bundle identity, icons
     ├── capabilities/
-    │   └── default.json
+    │   └── default.json         # settings window only
     ├── icons/                   # app icons + tray template icon
     └── src/
-        ├── main.rs              # Tauri builder, setup, tray, window events
-        ├── lib.rs / app.rs      # wiring kept small and testable
-        └── navigation.rs        # pure URL classification + unit tests
+        ├── main.rs
+        ├── lib.rs               # builder, setup, window events, commands
+        ├── navigation.rs        # pure URL classification + unit tests
+        ├── state.rs             # freshness state + unit tests
+        ├── window.rs            # popovers, placement, mask application
+        ├── tray.rs              # left/right tray events
+        ├── settings.rs          # settings commands + label/URL tests
+        ├── chrome.rs            # popover CSS and mask geometry
+        └── macos.rs             # NSApplication activation and CAShapeLayer mask
 ```
 
 The repo is independent of `../boring-signal`. Icon source art is copied once from
@@ -213,10 +249,10 @@ the web repo and committed here with a provenance note in the README.
 ## Tooling and build
 
 - Tauri v2 (current stable), Rust with `rustfmt` and `clippy -D warnings`.
-- `@tauri-apps/cli` pinned as a dev dependency; `npm run dev` and `npm run build`.
-- Building produces an unsigned `.app` and `.dmg`; that is sufficient for personal
-  use. If the app is ever moved between machines as a download, the README documents
-  removing the quarantine attribute; publishing/signing is a later project.
+- `@tauri-apps/cli` and `esbuild` pinned as dev dependencies; `npm run dev` and
+  `npm run build` run `npm run build:ui` first.
+- Local builds produce unsigned bundles; releases are built by GitHub Actions for
+  macOS, Windows, and Linux. Signing/notarization is still a later project.
 - No full Xcode required: Tauri's bundler uses Command Line Tools plus `codesign`.
   This is verified in the first milestone, before UI polish.
 
@@ -224,47 +260,51 @@ the web repo and committed here with a provenance note in the README.
 
 Automated:
 
-- `cargo test` covers URL classification: same-origin internal, cross-origin
-  external, new-window external, and non-http schemes.
+- `cargo test` covers URL classification, monitor clamping, freshness state, settings
+  command authorization, and opener URL validation.
 - `cargo fmt --check` and `cargo clippy -- -D warnings`.
-- `npm run build` completes on a Command Line Tools-only machine.
+- GitHub Actions CI verifies on Ubuntu and builds the app on macOS, Windows, and
+  Linux; a `v*` tag publishes the three platform bundles with generated release
+  notes.
 
 Manual, on the built app:
 
 1. Launch: tray icon appears, Dock has no signal icon.
-2. Click tray: popover opens under the icon with the current feed and web styling.
-3. Filters, search, theme switch, article preview, and saved items behave as on the
+2. Left-click tray: feed popover opens under the icon with web styling.
+3. Right-click tray: settings popover opens under the icon; left-click closes it.
+4. Filters, search, theme switch, article preview, and saved items behave as on the
    web.
-4. Click a card title and a footer GitHub link: both open in the default browser and
+5. Click a card title and a footer GitHub link: both open in the default browser and
    the app window stays on the feed.
-5. Freshness: hide briefly and reopen with a preview open — it is still open; hide
+6. Freshness: hide briefly and reopen with a preview open — it is still open; hide
    longer than the threshold (temporarily lowered for the test) and reopen — the
    feed reloads.
-6. Click outside; left-click the tray icon — both close the popover without
-   quitting.
-7. Quit, relaunch: theme and other web settings persist.
-8. Right-click tray: Reload refetches; Open in Browser opens the site; Launch at
-   Login toggles.
+7. Click outside closes the open popover; opening one popover closes the other.
+8. Settings shows the version; Open on startup toggles the real login item; Reload
+   reloads the feed; links open in the browser; Quit exits.
+9. Launching the app again exits the second process and shows the feed popover.
+10. Quit and relaunch: theme and other web settings persist.
 
 ## Risks and open questions
 
 - **Keyboard focus in a borderless Tauri window.** The search field and settings
-  dialogs need text input. `show()` + `set_focus()` should be enough; verify in
-  milestone 1.
+  controls need text input. The app now activates itself before showing a window;
+  verify keyboard input in both popovers.
 - **`on_new_window` support.** Available on desktop targets in Tauri v2; verify
   behavior for `target="_blank"` in WKWebView early, since the web app relies on it.
-- **Escape-to-close.** Deferred in v1 because the web app does not give a reliable
-  page-consumed signal. Revisit only if the page exposes one; no DOM selectors.
+- **Escape-to-close.** Deferred for the remote feed because the web app does not give
+  a reliable page-consumed signal. The local settings page closes on Escape.
 - **Positioning across displays.** TrayBottomCenter positioning must handle a
   secondary monitor and screen edges; clamp the window to the visible frame.
 - **Site changes.** The app depends on the site's origin and its use of
   `target="_blank"`, not on DOM structure. The navigation policy is intentionally
   structural, not selector-based, to stay resilient.
+- **Cross-platform chrome.** The native layer mask is macOS-only; Windows/Linux build
+  and run with a square window until an equivalent region mask is added.
 
 ## What is left to the builder
 
-- Exact window dimensions, menu wording, and tray icon artwork.
-- The precise positioning fallback for Linux, where tray geometry may be
-  unavailable; a cursor-anchored fallback is acceptable.
-- Implementation structure inside Rust (module split, test helpers), as long as the
-  URL classification stays pure and tested.
+- Tray icon artwork refinement and the Linux tray-position fallback where geometry
+  may be unavailable.
+- A Windows/Linux equivalent of the macOS layer mask.
+- Signing, notarization, and auto-update.

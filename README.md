@@ -1,83 +1,195 @@
-# signal. desktop
+<h1>
+  <img alt="signal logo" src="ui/signal.svg" width="70" valign="middle">
+  &nbsp;signal&thinsp;.
+</h1>
 
-A personal macOS menu-bar reader for [signal.](https://signal.boringcode.dev), built with Tauri v2. Clicking the menu-bar icon opens the live feed in a tray-anchored popover. External links open in the default browser.
+<p>
+  <strong>A tiny, native menu-bar reader for engineering and research signals.</strong>
+</p>
 
-The app has no local frontend: a borderless `WebviewWindow` loads the production site, so the feed, themes, filters, search, article preview, and saved items are exactly the web app's.
+<p>
+  <img src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
+  <img src="https://img.shields.io/badge/Rust-stable-000000?logo=rust" alt="Rust" />
+  <img src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/Windows-10%2B-0078D6?logo=windows" alt="Windows 10+" />
+  <img src="https://img.shields.io/badge/Linux-x64-FCC624?logo=linux&logoColor=black" alt="Linux x64" />
+  <a href="https://github.com/boringcode-dev/boring-signal-desktop/actions/workflows/ci.yml"><img src="https://github.com/boringcode-dev/boring-signal-desktop/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" />
+</p>
 
-## Prerequisites
+<p>
+  <code>signal.</code> desktop is a small Tauri v2 shell around
+  <a href="https://signal.boringcode.dev">signal.</a>. Clicking the menu-bar icon opens the
+  live feed in a rounded popover; right-clicking opens settings. There is no duplicated
+  feed UI to maintain: the popover renders the real site, and external links open in your
+  default browser.
+</p>
 
-- macOS (developed and tested on macOS 27.2)
+---
+
+## Screenshots
+
+| Feed | Settings |
+| --- | --- |
+| <img src="docs/assets/feed.png" alt="signal desktop feed popover" width="380" /> | <img src="docs/assets/settings.png" alt="signal desktop settings" width="380" /> |
+
+---
+
+## Features
+
+- **Menu-bar first** — no Dock icon, no app-switcher entry; lives in the menu bar.
+- **Rounded popover with a pointer** — a native `CAShapeLayer` mask shapes the macOS window
+  and stays fixed while the feed scrolls.
+- **The real signal. UI** — cards, themes, filters, search, article preview, and saved items
+  are the web app's, loaded live from `https://signal.boringcode.dev`.
+- **Fast access** — left-click toggles the feed; right-click toggles settings.
+- **Settings surface** — open on startup, reload the feed, open in browser, quit, app
+  version, developer links, and the GitHub repository.
+- **Sensible freshness** — reopening within 10 minutes keeps the page exactly as left;
+  reopening after a longer gap reloads the SSR feed.
+- **Link hygiene** — only `http(s)` links leave the app; same-origin navigation stays inside.
+- **Single instance** — launching the app again never creates a second tray icon.
+- **Tiny footprint** — roughly 3.5 MB, using the system WebView; no bundled Chromium.
+- **Cross-platform builds** — CI builds macOS, Windows, and Linux artifacts from one
+  codebase. The rounded pointer chrome is currently macOS-only; other platforms use a
+  square window.
+
+---
+
+## Tech stack
+
+- **Shell:** Tauri v2, Rust
+- **Feed UI:** the existing server-rendered signal. site in the system WebView
+- **Settings UI:** local HTML/CSS with a small esbuild-bundled `@tauri-apps/api` script
+- **Packaging:** Tauri bundler (`.app`/`.dmg`, NSIS/MSI, `.deb`/`.AppImage`)
+- **CI/CD:** GitHub Actions, automated release on `v*` tags
+
+---
+
+## Architecture
+
+```text
+core shell
+  main window ── WebView ── https://signal.boringcode.dev
+  settings window ── local HTML + IPC commands
+  tray icon ── left: toggle feed, right: toggle settings
+```
+
+- `src-tauri/src/window.rs` creates both popovers, positions them under the tray, and
+  manages show/hide/focus behavior.
+- `src-tauri/src/tray.rs` wires the tray icon events.
+- `src-tauri/src/settings.rs` exposes the settings commands. Every command is gated to the
+  `settings` window label, so the remote feed page cannot invoke them.
+- `src-tauri/src/chrome.rs` and `macos.rs` define and apply the popover shape.
+- `src-tauri/src/navigation.rs` is a pure, tested URL policy for link routing.
+- `ui/` contains the local settings page and its build source; `ui/settings.js` is generated
+  by `npm run build:ui` before dev/build.
+
+The feed window has no Tauri IPC capability; only the local settings window can invoke
+commands. No changes are made to the signal. web repository.
+
+---
+
+## Getting started
+
+### Prerequisites
+
+- macOS 14 or newer for the macOS popover chrome
 - Node.js 20+
-- Rust stable and the Apple Command Line Tools (`xcode-select --install`)
+- Rust stable
+- Apple Command Line Tools (`xcode-select --install`) for the macOS build
 
-A full Xcode installation is not required to build or run the app.
+A full Xcode installation is not required.
 
-## Commands
+### Run locally
 
 ```bash
 npm install
-npm run dev          # development build with devtools
-npm run build:app    # release .app only
-npm run build        # release .app and .dmg
+npm run dev
 ```
 
-Release artifacts:
+`npm run dev` builds the settings script, compiles the Rust app, and launches the tray app.
+Use `SIGNAL_DESKTOP_URL` to point at a local signal. instance:
 
-- `src-tauri/target/release/bundle/macos/signal.app`
-- `src-tauri/target/release/bundle/dmg/`
+```bash
+SIGNAL_DESKTOP_URL=http://127.0.0.1:8788 npm run dev
+```
 
-## Install
+### Build
+
+```bash
+npm run build:app   # macOS .app only
+npm run build       # all platform bundles for the current OS
+```
+
+Artifacts land in `src-tauri/target/release/bundle/`.
+
+### Install
 
 ```bash
 cp -R src-tauri/target/release/bundle/macos/signal.app /Applications/
 open /Applications/signal.app
 ```
 
-If the app was moved between machines as a download and macOS quarantines it:
+If the app is downloaded from a release and macOS quarantines it:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/signal.app
 ```
 
-## Configuration
+---
 
-`SIGNAL_DESKTOP_URL` overrides the feed URL at launch. It must be an `http` or `https` URL with a host; anything else falls back to production.
+## Settings
 
-```bash
-SIGNAL_DESKTOP_URL=http://127.0.0.1:8788 npm run dev
-```
+Right-click the tray icon to open settings. It provides:
 
-## Behavior
+- **Open on startup** — toggles the Launch at Login item.
+- **Reload feed** — reloads the current feed window.
+- **Open in browser** — opens the feed site in the default browser.
+- **About** — app version, GitHub repository, boringcode.dev, and contact details.
+- **Quit signal.** — exits the app.
 
-- Left-click the tray icon toggles the popover; right-click opens the menu.
-- The popover is a rounded panel with a pointer to the tray icon. It uses a native layer mask, so the shape stays fixed while the feed scrolls.
-- Menu: Reload, Open in Browser, Launch at Login, Quit.
-- Launching the app again exits the second instance immediately; there is only ever one tray icon.
-- Same-origin navigation stays in the app; every other `http(s)` link opens in the default browser. Popups are denied and routed the same way.
-- Reopening within 10 minutes preserves the page exactly as left (open preview, search, scroll). Reopening after more than 10 minutes reloads the feed.
-- No Dock icon and no app-switcher entry; macOS uses `ActivationPolicy::Accessory`.
-- Web-app state (theme, density, visible sources, preview/bookmark settings, visited links, saved items) persists in the WebView data store across launches.
+Do not enable **Open on startup** from `npm run dev`; it registers the debug binary rather
+than the installed app.
+
+---
+
+## CI/CD
+
+- **CI** (`.github/workflows/ci.yml`) runs on pushes and pull requests:
+  - formatting, clippy, and tests on Ubuntu
+  - app builds on macOS, Windows, and Linux
+- **Release** (`.github/workflows/release.yml`) runs on `v*` tags:
+  - builds macOS, Windows, and Linux bundles
+  - publishes a GitHub release with generated release notes and all artifacts
+
+Release builds are unsigned. macOS users may need the quarantine command above; Windows
+SmartScreen may warn on first launch.
+
+---
 
 ## Known limitations
 
-- Unsigned and unnotarized; personal use only.
-- No auto-update, offline reading, notifications, or Escape-to-close.
-- Do not enable Launch at Login from `npm run dev`: it registers the debug binary in `~/Library/LaunchAgents` instead of the installed app.
-- The window implementation is a standard Tauri `WebviewWindow`. If the search field cannot receive keystrokes on a given machine under the Accessory activation policy, the documented fallback is a `tauri-nspanel`-backed panel; it is not in use today.
+- Unsigned and unnotarized; these are personal-use builds.
+- The rounded pointer chrome is macOS-only; Windows and Linux use a square window.
+- No auto-update, offline reading, or notifications.
+- The remote feed intentionally has no Tauri IPC access; app settings live in the local
+  settings window.
+- The macOS build targets Apple Silicon (`aarch64`).
+
+---
 
 ## Icon provenance
 
-The app icon is derived from `web-static/icon-512.png` in [boringcode-dev/boring-signal](https://github.com/boringcode-dev/boring-signal) (MIT). The tray art is derived from the same signal logo as black-on-transparent template art.
-
-## Development checks
-
-```bash
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
-```
+The app icon is derived from `web-static/icon-512.png` in
+[boringcode-dev/boring-signal](https://github.com/boringcode-dev/boring-signal) (MIT). The
+tray and settings logo are derived from the same signal mark.
 
 ## Docs
 
 - [docs/DESIGN.md](docs/DESIGN.md)
 - [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md)
+
+## License
+
+MIT — see [LICENSE](LICENSE).
