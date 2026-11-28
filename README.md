@@ -50,7 +50,9 @@ SIGNAL_DESKTOP_URL=http://127.0.0.1:8788 npm run dev
 ## Behavior
 
 - Left-click the tray icon toggles the popover; right-click opens the menu.
+- The popover is a rounded panel with a pointer to the tray icon. It uses a native layer mask, so the shape stays fixed while the feed scrolls.
 - Menu: Reload, Open in Browser, Launch at Login, Quit.
+- Launching the app again exits the second instance immediately; there is only ever one tray icon.
 - Same-origin navigation stays in the app; every other `http(s)` link opens in the default browser. Popups are denied and routed the same way.
 - Reopening within 10 minutes preserves the page exactly as left (open preview, search, scroll). Reopening after more than 10 minutes reloads the feed.
 - No Dock icon and no app-switcher entry; macOS uses `ActivationPolicy::Accessory`.

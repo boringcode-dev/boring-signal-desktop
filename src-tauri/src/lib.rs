@@ -1,3 +1,6 @@
+mod chrome;
+#[cfg(target_os = "macos")]
+mod chrome_macos;
 pub mod navigation;
 mod state;
 mod tray;
@@ -11,6 +14,7 @@ pub fn run() {
     let app_url = app_url_from_env(std::env::var("SIGNAL_DESKTOP_URL").ok().as_deref());
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_autostart::init(

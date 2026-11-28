@@ -7,6 +7,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt};
 use url::Url;
 
+use crate::chrome;
 use crate::navigation::{classify_navigation, Navigation};
 use crate::state::AppState;
 
@@ -18,15 +19,17 @@ pub fn create_main_window(app: &AppHandle, app_url: Url) -> tauri::Result<Webvie
     let new_window_app = app.clone();
     let new_window_origin = app_url.clone();
 
-    WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::External(app_url))
+    let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::External(app_url))
         .title("signal.")
-        .inner_size(420.0, 640.0)
+        .inner_size(chrome::WINDOW_WIDTH, chrome::WINDOW_HEIGHT)
         .decorations(false)
-        .shadow(true)
+        .transparent(true)
+        .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
         .visible(false)
+        .initialization_script(chrome::initialization_script())
         .on_navigation(
             move |url| match classify_navigation(url, &navigation_origin) {
                 Navigation::Internal => true,
@@ -46,7 +49,14 @@ pub fn create_main_window(app: &AppHandle, app_url: Url) -> tauri::Result<Webvie
             }
             NewWindowResponse::Deny
         })
-        .build()
+        .build()?;
+
+    #[cfg(target_os = "macos")]
+    if let Err(error) = crate::chrome_macos::apply_mask(&window) {
+        eprintln!("failed to apply popover mask: {error}");
+    }
+
+    Ok(window)
 }
 
 pub fn open_external(app: &AppHandle, url: &Url) {
@@ -62,6 +72,10 @@ pub fn show_window(app: &AppHandle) {
     let should_reload = app.state::<AppState>().take_should_reload();
     let _ = window.move_window(Position::TrayBottomCenter);
     clamp_to_monitor(&window);
+    #[cfg(target_os = "macos")]
+    if let Err(error) = crate::chrome_macos::apply_mask(&window) {
+        eprintln!("failed to apply popover mask: {error}");
+    }
     let _ = window.show();
     let _ = window.set_focus();
     if should_reload {

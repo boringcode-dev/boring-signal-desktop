@@ -89,13 +89,19 @@ attach `on_navigation` and `on_new_window` handlers.
 
 ### Window behavior
 
-- Borderless window (`decorations: false`), fixed logical size of roughly 420×640,
-  visible only when toggled from the tray. Square corners in v1; rounded corners
-  require a transparent window and macOS private API, which is not worth it yet.
+- Transparent borderless window (`decorations: false`, `transparent(true)`, no
+  shadow), fixed logical size of 420×650: a 10px pointer strip above 640px of
+  content. A native `CAShapeLayer` mask on the webview's host view provides the
+  rounded (12px) popover shape and the upward pointer. The mask is viewport-fixed,
+  so it survives scrolling and clips dialog backdrops; the page is offset 10px and
+  a fixed top band keeps content out of the pointer.
 - `always_on_top(true)`, `skip_taskbar(true)`, not resizable.
 - Created hidden at startup; the tray click shows it, positions it under the tray
   icon (tauri-plugin-positioner, `TrayBottomCenter`), clamps it to the monitor, and
   focuses it.
+- Launching the app again, for example from Finder while Launch at Login is active,
+  exits the second instance immediately instead of adding a second tray icon
+  (tauri-plugin-single-instance).
 - Any click that moves focus out of the app hides the window. Hide-on-blur is
   disabled in debug builds so the inspector/dev workflow is usable.
 - Tray icon is a monochrome template image so macOS renders it correctly in light
@@ -103,7 +109,9 @@ attach `on_navigation` and `on_new_window` handlers.
   hide it when open. Right-click always opens the menu. Menu items: Reload, Open in
   Browser, Launch at Login (checkbox, via tauri-plugin-autostart), Quit.
 - On macOS, set `ActivationPolicy::Accessory` in setup so no Dock icon is shown.
-  This is the only macOS-specific behavior and lives behind `#[cfg(target_os)]`.
+  The activation policy and the layer mask are the macOS-specific behaviors; the
+  mask is the only piece Windows/Linux would need to replace with an equivalent
+  region mask.
 
 ### Feed freshness
 
