@@ -10,10 +10,7 @@
     <main class="panel">
       <header class="header">
         <img class="mark" src="signal.svg" alt="" />
-        <div class="identity">
-          <h1>signal<span class="dot">.</span></h1>
-          <p id="version">version</p>
-        </div>
+        <h1>signal<span class="dot">.</span></h1>
       </header>
 
       <section class="section">
@@ -21,26 +18,32 @@
         <label class="switch-row" for="autostart">
           <span class="switch-copy">
             <span class="switch-title">Open on startup</span>
-            <span class="switch-note">Launch signal. when you log in.</span>
+            <span class="switch-note" id="autostart-note"
+              >Launch signal. when you log in.</span
+            >
           </span>
           <input id="autostart" class="switch" type="checkbox" />
         </label>
+        <p id="approval" class="approval is-hidden">
+          Approve signal. in System Settings → Login Items.
+          <button id="open-login-items" class="inline-link" type="button">
+            Open
+          </button>
+        </p>
       </section>
 
       <section class="section">
-        <h2>Feed</h2>
-        <div class="actions">
-          <button id="reload" class="button" type="button">Reload feed</button>
-          <button id="open-feed" class="button" type="button">Open in browser</button>
+        <div class="section-heading">
+          <h2>About</h2>
+          <span id="version" class="version">version</span>
         </div>
-      </section>
-
-      <section class="section">
-        <h2>About</h2>
         <p class="about">
           A tiny menu-bar reader for engineering and research signals.
         </p>
         <div class="links">
+          <button id="open-feed" class="link" type="button">
+            signal.boringcode.dev
+          </button>
           <button
             class="link"
             type="button"

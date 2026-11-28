@@ -91,7 +91,7 @@ attach `on_navigation` and `on_new_window` handlers.
 
 - Transparent borderless windows (`decorations: false`, `transparent(true)`, no
   shadow). The feed is 420×650 (420×640 off macOS): a 10px pointer strip above
-  640px of content. The settings window is 380×460 (380×450 off macOS). On macOS a
+  640px of content. The settings window is 420×320 (420×310 off macOS). On macOS a
   native `CAShapeLayer` mask on each webview's host view provides the rounded (12px)
   popover shape and the upward pointer. The mask is viewport-fixed, so it survives
   scrolling and clips dialog backdrops; the page is offset 10px and a fixed top band
@@ -121,14 +121,15 @@ the same rounded mask. It is a local page (`ui/settings.html`) and the only wind
 with a Tauri capability; its script is bundled with esbuild and calls app commands
 that are all gated to the `settings` window label.
 
-- **Open on startup** toggles the OS login item through tauri-plugin-autostart and
-  reflects the actual state returned by the plugin.
-- **Reload feed** reloads the hidden feed window; **Open in browser** and the
-  developer/GitHub links open through the OS opener after an http(s) check.
+- **Open on startup** registers the app as a modern macOS login item through
+  `SMAppService.mainApp` (Windows/Linux keep tauri-plugin-autostart). The old
+  LaunchAgent from 0.1.x is migrated once at launch, and is removed only after the
+  modern item registers. If macOS requires approval, the panel reports it and
+  offers a shortcut to System Settings → Login Items.
+- **About** shows the app version and links to signal.boringcode.dev, the GitHub
+  repository, boringcode.dev, and the contact email.
 - **Quit signal.** exits the app.
-- The header shows the app version from the package info.
-- Escape, the close control, or clicking outside hides settings; opening one
-  popover hides the other.
+- Escape, or clicking outside, hides settings; opening one popover hides the other.
 
 The remote feed window has no IPC capability and cannot invoke any native command.
 
@@ -142,12 +143,11 @@ popover is shown. The app records when the popover was hidden and applies one ru
 - Hidden for more than 10 minutes: reload the WebView as part of showing it, so the
   SSR page fetches the current feed. A wall-clock comparison also covers
   wake-from-sleep.
-- A popover left open for hours is not refreshed automatically; the settings
-  window's Reload action and the site's in-page refresh control cover that case.
+- A popover left open for hours is not refreshed automatically; the site's in-page
+  refresh control covers that case.
 
-Settings Reload always reloads, regardless of timing. The 10-minute threshold is a
-single constant. Reloading is a page reload, so the web app's own caching and
-behavior apply unchanged.
+The 10-minute threshold is a single constant. Reloading is a page reload, so the
+web app's own caching and behavior apply unchanged.
 
 ### Navigation policy
 
@@ -166,6 +166,12 @@ for card titles, footer links, and the "Open source" actions. All current
 `target="_blank"` usages point at external URLs, so routing every new window
 externally does not break a same-origin flow today. `on_navigation` applies the same
 policy to top-level navigations.
+
+The desktop chrome also hides the site's `.site-footer`, so **View more** is the
+last item, and injects a card-click policy: with article preview disabled, clicking
+anywhere on a card navigates to its article URL, which the navigation policy opens
+in the default browser. With preview enabled, the site's own preview handler keeps
+the click.
 
 Escape-to-close is deferred. The page uses Escape to close the article preview,
 clear search, and dismiss dialogs, but the preview handler does not call
@@ -192,8 +198,9 @@ separate from Safari's. No native storage is introduced in v1.
 ### Failure behavior
 
 - Window loads with the WebView's network state. If the site is unreachable, the
-  window shows the WebView's error surface; the settings Reload action retries. A
-  polished offline/error page is out of scope for v1.
+  window shows the WebView's error surface; reopening after the staleness threshold,
+  or the site's own refresh control, retries. A polished offline/error page is out of
+  scope for v1.
 - A failed external open is logged to stderr and otherwise ignored (no dialogs).
 
 ### Security posture
@@ -280,10 +287,12 @@ Manual, on the built app:
    longer than the threshold (temporarily lowered for the test) and reopen — the
    feed reloads.
 7. Click outside closes the open popover; opening one popover closes the other.
-8. Settings shows the version; Open on startup toggles the real login item; Reload
-   reloads the feed; links open in the browser; Quit exits.
+8. Settings shows the version; Open on startup registers the macOS login item and
+   reports any approval requirement; links open in the browser; Quit exits.
 9. Launching the app again exits the second process and shows the feed popover.
 10. Quit and relaunch: theme and other web settings persist.
+11. With article preview off, clicking a card opens the article in the default
+    browser; with preview on, the site's preview opens instead.
 
 ## Risks and open questions
 

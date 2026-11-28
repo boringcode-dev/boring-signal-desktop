@@ -43,8 +43,11 @@
 - **The real signal. UI** — cards, themes, filters, search, article preview, and saved items
   are the web app's, loaded live from `https://signal.boringcode.dev`.
 - **Fast access** — left-click toggles the feed; right-click toggles settings.
-- **Settings surface** — open on startup, reload the feed, open in browser, quit, app
-  version, developer links, and the GitHub repository.
+- **Card clicks** — with article preview off, clicking anywhere on a card opens the article
+  in your default browser.
+- **Clean feed ending** — the site footer is hidden, so **View more** is the last item.
+- **Settings surface** — open on startup (a modern macOS login item), quit, app version,
+  site/GitHub/developer links.
 - **Sensible freshness** — reopening within 10 minutes keeps the page exactly as left;
   reopening after a longer gap reloads the SSR feed.
 - **Link hygiene** — only `http(s)` links leave the app; same-origin navigation stays inside.
@@ -143,14 +146,15 @@ xattr -dr com.apple.quarantine /Applications/signal.app
 
 Right-click the tray icon to open settings. It provides:
 
-- **Open on startup** — toggles the Launch at Login item.
-- **Reload feed** — reloads the current feed window.
-- **Open in browser** — opens the feed site in the default browser.
-- **About** — app version, GitHub repository, boringcode.dev, and contact details.
+- **Open on startup** — registers signal. as a modern macOS login item (`SMAppService`).
+  If macOS requires approval, the panel shows **Open** next to the approval note and
+  opens System Settings → Login Items.
+- **About** — app version, signal.boringcode.dev, GitHub repository, boringcode.dev, and
+  contact details.
 - **Quit signal.** — exits the app.
 
-Do not enable **Open on startup** from `npm run dev`; it registers the debug binary rather
-than the installed app.
+Do not enable **Open on startup** from `npm run dev`; the debug build falls back to the
+legacy LaunchAgent and would register the debug binary rather than the installed app.
 
 ---
 

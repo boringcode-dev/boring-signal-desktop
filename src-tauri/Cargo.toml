@@ -1,6 +1,6 @@
 [package]
 name = "signal-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "signal. menu-bar reader"
 edition = "2021"
 
@@ -25,6 +25,7 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSView"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGPath"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAShapeLayer", "objc2-core-graphics"] }
+smappservice-rs = "0.1"
 
 [profile.release]
 codegen-units = 1

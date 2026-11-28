@@ -9,6 +9,10 @@ function setStatus(message, isError = false) {
   status.classList.toggle("is-error", isError);
 }
 
+function setApproval(needsApproval) {
+  $("approval").classList.toggle("is-hidden", !needsApproval);
+}
+
 async function run(action, success) {
   try {
     await action();
@@ -22,17 +26,21 @@ async function load() {
   settings = await invoke("get_settings");
   $("version").textContent = `v${settings.version}`;
   $("autostart").checked = settings.autostart;
+  setApproval(settings.autostartNeedsApproval);
 }
 
 $("autostart").addEventListener("change", async (event) => {
   const desired = event.target.checked;
   try {
-    const enabled = await invoke("set_autostart", { enabled: desired });
-    event.target.checked = enabled;
+    const state = await invoke("set_autostart", { enabled: desired });
+    event.target.checked = state.enabled;
+    setApproval(state.needsApproval);
     setStatus(
-      enabled
-        ? "signal. will open on startup."
-        : "signal. will not open on startup.",
+      state.needsApproval
+        ? "Approve signal. in System Settings."
+        : state.enabled
+          ? "signal. will open on startup."
+          : "signal. will not open on startup.",
     );
   } catch (error) {
     event.target.checked = !desired;
@@ -40,8 +48,8 @@ $("autostart").addEventListener("change", async (event) => {
   }
 });
 
-$("reload").addEventListener("click", () =>
-  run(() => invoke("reload_feed"), "Feed reloaded."),
+$("open-login-items").addEventListener("click", () =>
+  run(() => invoke("open_login_items")),
 );
 
 $("open-feed").addEventListener("click", () =>

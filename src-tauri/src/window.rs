@@ -30,7 +30,7 @@ pub fn create_main_window(app: &AppHandle, app_url: Url) -> tauri::Result<Webvie
         .skip_taskbar(true)
         .resizable(false)
         .visible(false)
-        .initialization_script(chrome::initialization_script())
+        .initialization_script(chrome::feed_initialization_script())
         .on_navigation(
             move |url| match classify_navigation(url, &navigation_origin) {
                 Navigation::Internal => true,
