@@ -116,3 +116,14 @@ jobs:
               --title "signal. $GITHUB_REF_NAME" \
               --notes-file changelog.md
           fi
+      - name: Trigger Homebrew tap update
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: boringcode-dev/homebrew-tap
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning title=Homebrew tap update skipped::HOMEBREW_TAP_TOKEN is not configured"
+            exit 0
+          fi
+          gh api --method POST "repos/$TAP_REPO/dispatches" \
+            -f event_type=boring-signal-release

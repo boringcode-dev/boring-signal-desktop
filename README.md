@@ -166,6 +166,12 @@ legacy LaunchAgent and would register the debug binary rather than the installed
 - **Release** (`.github/workflows/release.yml`) runs on `v*` tags:
   - builds macOS, Windows, and Linux bundles
   - publishes a GitHub release with generated release notes and all artifacts
+  - dispatches `boring-signal-release` to the Homebrew tap
+
+The Homebrew dispatch requires a `HOMEBREW_TAP_TOKEN` repository secret: a
+fine-grained personal access token with **Contents: Read and write** on
+[`boringcode-dev/homebrew-tap`](https://github.com/boringcode-dev/homebrew-tap).
+Without it, the release logs a warning and skips the tap update.
 
 Release builds are unsigned. macOS users may need the quarantine command above; Windows
 SmartScreen may warn on first launch.
