@@ -59,7 +59,7 @@ body {
   flex-direction: column;
   gap: 14px;
   min-height: 100%;
-  padding: 18px 20px 16px;
+  padding: 18px 20px 15px;
 }
 
 .header {
