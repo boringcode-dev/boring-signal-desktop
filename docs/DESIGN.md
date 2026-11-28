@@ -217,7 +217,7 @@ the web repo and committed here with a provenance note in the README.
 Automated:
 
 - `cargo test` covers URL classification: same-origin internal, cross-origin
-  external, new-window external, non-http schemes, and the reserved hide URL.
+  external, new-window external, and non-http schemes.
 - `cargo fmt --check` and `cargo clippy -- -D warnings`.
 - `npm run build` completes on a Command Line Tools-only machine.
 

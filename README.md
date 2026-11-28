@@ -60,6 +60,7 @@ SIGNAL_DESKTOP_URL=http://127.0.0.1:8788 npm run dev
 
 - Unsigned and unnotarized; personal use only.
 - No auto-update, offline reading, notifications, or Escape-to-close.
+- Do not enable Launch at Login from `npm run dev`: it registers the debug binary in `~/Library/LaunchAgents` instead of the installed app.
 - The window implementation is a standard Tauri `WebviewWindow`. If the search field cannot receive keystrokes on a given machine under the Accessory activation policy, the documented fallback is a `tauri-nspanel`-backed panel; it is not in use today.
 
 ## Icon provenance
