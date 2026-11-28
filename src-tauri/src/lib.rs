@@ -1,18 +1,16 @@
 pub mod navigation;
+mod window;
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
-
-const PRODUCTION_URL: &str = "https://signal.boringcode.dev";
+use navigation::app_url_from_env;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let app_url = app_url_from_env(std::env::var("SIGNAL_DESKTOP_URL").ok().as_deref());
+
     tauri::Builder::default()
-        .setup(|app| {
-            let url = PRODUCTION_URL.parse().expect("valid production URL");
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("signal.")
-                .inner_size(420.0, 640.0)
-                .build()?;
+        .plugin(tauri_plugin_opener::init())
+        .setup(move |app| {
+            window::create_main_window(app.handle(), app_url.clone())?;
             Ok(())
         })
         .run(tauri::generate_context!())
