@@ -1,3 +1,5 @@
+pub mod navigation;
+
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 const PRODUCTION_URL: &str = "https://signal.boringcode.dev";
