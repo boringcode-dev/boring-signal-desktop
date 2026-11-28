@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>signal. settings</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="header">
+        <img class="mark" src="signal.svg" alt="" />
+        <div class="identity">
+          <h1>signal<span class="dot">.</span></h1>
+          <p id="version">version</p>
+        </div>
+        <button id="close" class="icon-button" type="button" aria-label="Close settings">
+          &times;
+        </button>
+      </header>
+
+      <section class="section">
+        <h2>Startup</h2>
+        <label class="switch-row" for="autostart">
+          <span class="switch-copy">
+            <span class="switch-title">Open on startup</span>
+            <span class="switch-note">Launch signal. when you log in.</span>
+          </span>
+          <input id="autostart" class="switch" type="checkbox" />
+        </label>
+      </section>
+
+      <section class="section">
+        <h2>Feed</h2>
+        <div class="actions">
+          <button id="reload" class="button" type="button">Reload feed</button>
+          <button id="open-feed" class="button" type="button">Open in browser</button>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>About</h2>
+        <p class="about">
+          A tiny menu-bar reader for engineering and research signals.
+        </p>
+        <div class="links">
+          <button
+            class="link"
+            type="button"
+            data-url="https://github.com/boringcode-dev/boring-signal-desktop"
+          >
+            GitHub repository
+          </button>
+          <button class="link" type="button" data-url="https://boringcode.dev">
+            boringcode.dev
+          </button>
+          <span class="link-email">hi@boringcode.dev</span>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p id="status" class="status" role="status"></p>
+        <button id="quit" class="button button--danger" type="button">
+          Quit signal.
+        </button>
+      </footer>
+    </main>
+    <script src="settings.js"></script>
+  </body>
+</html>

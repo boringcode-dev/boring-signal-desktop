@@ -1,12 +1,24 @@
-pub const WINDOW_WIDTH: f64 = 420.0;
-pub const WINDOW_HEIGHT: f64 = 650.0;
+pub const MAIN_WIDTH: f64 = 420.0;
+#[cfg(target_os = "macos")]
+pub const MAIN_HEIGHT: f64 = 650.0;
+#[cfg(not(target_os = "macos"))]
+pub const MAIN_HEIGHT: f64 = 640.0;
+pub const SETTINGS_WIDTH: f64 = 380.0;
+#[cfg(target_os = "macos")]
+pub const SETTINGS_HEIGHT: f64 = 460.0;
+#[cfg(not(target_os = "macos"))]
+pub const SETTINGS_HEIGHT: f64 = 450.0;
 
+#[cfg(target_os = "macos")]
 const CORNER_RADIUS: f64 = 12.0;
+#[cfg(target_os = "macos")]
 const ARROW_WIDTH: f64 = 18.0;
+#[cfg(target_os = "macos")]
 const ARROW_HEIGHT: f64 = 10.0;
 
 /// A path command in the webview's bottom-left coordinate space, consumed by
 /// the macOS layer mask. Kept platform-free so the shape is unit-tested.
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathSegment {
     Move(f64, f64),
@@ -15,23 +27,24 @@ pub enum PathSegment {
     Close,
 }
 
-pub fn mask_segments() -> Vec<PathSegment> {
-    let top = WINDOW_HEIGHT - ARROW_HEIGHT;
-    let center = WINDOW_WIDTH / 2.0;
+#[cfg(target_os = "macos")]
+pub fn mask_segments(width: f64, height: f64) -> Vec<PathSegment> {
+    let top = height - ARROW_HEIGHT;
+    let center = width / 2.0;
     let arrow_left = center - ARROW_WIDTH / 2.0;
     let arrow_right = center + ARROW_WIDTH / 2.0;
-    let right = WINDOW_WIDTH - CORNER_RADIUS;
+    let right = width - CORNER_RADIUS;
     let inner_top = top - CORNER_RADIUS;
     let inner_bottom = CORNER_RADIUS;
     vec![
         PathSegment::Move(CORNER_RADIUS, top),
         PathSegment::Line(arrow_left, top),
-        PathSegment::Line(center, WINDOW_HEIGHT),
+        PathSegment::Line(center, height),
         PathSegment::Line(arrow_right, top),
         PathSegment::Line(right, top),
-        PathSegment::Quad(WINDOW_WIDTH, top, WINDOW_WIDTH, inner_top),
-        PathSegment::Line(WINDOW_WIDTH, inner_bottom),
-        PathSegment::Quad(WINDOW_WIDTH, 0.0, right, 0.0),
+        PathSegment::Quad(width, top, width, inner_top),
+        PathSegment::Line(width, inner_bottom),
+        PathSegment::Quad(width, 0.0, right, 0.0),
         PathSegment::Line(CORNER_RADIUS, 0.0),
         PathSegment::Quad(0.0, 0.0, 0.0, inner_bottom),
         PathSegment::Line(0.0, inner_top),
@@ -41,15 +54,22 @@ pub fn mask_segments() -> Vec<PathSegment> {
 }
 
 pub fn css() -> String {
-    format!(
-        "html {{\n  background-color: var(--bg) !important;\n}}\n\
-         html::after {{\n  content: \"\";\n  position: fixed;\n  top: 0;\n  \
-         left: 0;\n  right: 0;\n  height: {arrow}px;\n  background: var(--bg);\n  \
-         z-index: 2147483647;\n  pointer-events: none;\n}}\n\
-         body {{\n  background-color: transparent !important;\n  \
-         padding-top: {arrow}px !important;\n}}",
-        arrow = ARROW_HEIGHT
-    )
+    #[cfg(target_os = "macos")]
+    {
+        format!(
+            "html {{\n  background-color: var(--bg) !important;\n}}\n\
+             html::after {{\n  content: \"\";\n  position: fixed;\n  top: 0;\n  \
+             left: 0;\n  right: 0;\n  height: {arrow}px;\n  background: var(--bg);\n  \
+             z-index: 2147483647;\n  pointer-events: none;\n}}\n\
+             body {{\n  background-color: transparent !important;\n  \
+             padding-top: {arrow}px !important;\n}}",
+            arrow = ARROW_HEIGHT
+        )
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "html {\n  background-color: var(--bg) !important;\n}".to_string()
+    }
 }
 
 pub fn initialization_script() -> String {
@@ -74,10 +94,11 @@ pub fn initialization_script() -> String {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn mask_matches_the_popover_shape() {
         assert_eq!(
-            mask_segments(),
+            mask_segments(MAIN_WIDTH, MAIN_HEIGHT),
             vec![
                 PathSegment::Move(12.0, 640.0),
                 PathSegment::Line(201.0, 640.0),
@@ -96,6 +117,15 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn settings_mask_uses_its_own_size() {
+        let segments = mask_segments(SETTINGS_WIDTH, SETTINGS_HEIGHT);
+        assert_eq!(segments[0], PathSegment::Move(12.0, SETTINGS_HEIGHT - 10.0));
+        assert!(segments.contains(&PathSegment::Line(SETTINGS_WIDTH / 2.0, SETTINGS_HEIGHT)));
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn css_covers_the_pointer_strip_and_offsets_content() {
         let css = css();

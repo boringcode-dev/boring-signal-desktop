@@ -12,6 +12,7 @@ use crate::navigation::{classify_navigation, Navigation};
 use crate::state::AppState;
 
 pub const MAIN_WINDOW: &str = "main";
+pub const SETTINGS_WINDOW: &str = "settings";
 
 pub fn create_main_window(app: &AppHandle, app_url: Url) -> tauri::Result<WebviewWindow> {
     let navigation_app = app.clone();
@@ -21,7 +22,7 @@ pub fn create_main_window(app: &AppHandle, app_url: Url) -> tauri::Result<Webvie
 
     let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::External(app_url))
         .title("signal.")
-        .inner_size(chrome::WINDOW_WIDTH, chrome::WINDOW_HEIGHT)
+        .inner_size(chrome::MAIN_WIDTH, chrome::MAIN_HEIGHT)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -52,8 +53,36 @@ pub fn create_main_window(app: &AppHandle, app_url: Url) -> tauri::Result<Webvie
         .build()?;
 
     #[cfg(target_os = "macos")]
-    if let Err(error) = crate::chrome_macos::apply_mask(&window) {
+    if let Err(error) = crate::macos::apply_mask(&window, chrome::MAIN_WIDTH, chrome::MAIN_HEIGHT) {
         eprintln!("failed to apply popover mask: {error}");
+    }
+
+    Ok(window)
+}
+
+pub fn create_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let window = WebviewWindowBuilder::new(
+        app,
+        SETTINGS_WINDOW,
+        WebviewUrl::App("settings.html".into()),
+    )
+    .title("signal. settings")
+    .inner_size(chrome::SETTINGS_WIDTH, chrome::SETTINGS_HEIGHT)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .visible(false)
+    .initialization_script(chrome::initialization_script())
+    .build()?;
+
+    #[cfg(target_os = "macos")]
+    if let Err(error) =
+        crate::macos::apply_mask(&window, chrome::SETTINGS_WIDTH, chrome::SETTINGS_HEIGHT)
+    {
+        eprintln!("failed to apply settings mask: {error}");
     }
 
     Ok(window)
@@ -69,12 +98,20 @@ pub fn show_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };
+    if let Some(settings) = app.get_webview_window(SETTINGS_WINDOW) {
+        let _ = settings.hide();
+    }
     let should_reload = app.state::<AppState>().take_should_reload();
     let _ = window.move_window(Position::TrayBottomCenter);
     clamp_to_monitor(&window);
     #[cfg(target_os = "macos")]
-    if let Err(error) = crate::chrome_macos::apply_mask(&window) {
-        eprintln!("failed to apply popover mask: {error}");
+    {
+        crate::macos::activate_app(app);
+        if let Err(error) =
+            crate::macos::apply_mask(&window, chrome::MAIN_WIDTH, chrome::MAIN_HEIGHT)
+        {
+            eprintln!("failed to apply popover mask: {error}");
+        }
     }
     let _ = window.show();
     let _ = window.set_focus();
@@ -98,6 +135,47 @@ pub fn toggle_window(app: &AppHandle) {
         hide_window(app);
     } else {
         show_window(app);
+    }
+}
+
+pub fn show_settings(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(SETTINGS_WINDOW) else {
+        return;
+    };
+    if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+        if main.is_visible().unwrap_or(false) {
+            hide_window(app);
+        }
+    }
+    let _ = window.move_window(Position::TrayBottomCenter);
+    clamp_to_monitor(&window);
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::activate_app(app);
+        if let Err(error) =
+            crate::macos::apply_mask(&window, chrome::SETTINGS_WIDTH, chrome::SETTINGS_HEIGHT)
+        {
+            eprintln!("failed to apply settings mask: {error}");
+        }
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+pub fn hide_settings(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SETTINGS_WINDOW) {
+        let _ = window.hide();
+    }
+}
+
+pub fn toggle_settings(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(SETTINGS_WINDOW) else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        hide_settings(app);
+    } else {
+        show_settings(app);
     }
 }
 
