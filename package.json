@@ -15,5 +15,8 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
