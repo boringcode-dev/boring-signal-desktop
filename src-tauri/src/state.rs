@@ -13,7 +13,7 @@ impl AppState {
     pub fn new(app_url: Url) -> Self {
         Self {
             app_url,
-            hidden_at: Mutex::new(None),
+            hidden_at: Mutex::new(Some(Instant::now())),
         }
     }
 
@@ -60,5 +60,11 @@ mod tests {
         };
         assert!(state.take_should_reload());
         assert!(!state.take_should_reload());
+    }
+
+    #[test]
+    fn app_starts_hidden_since_launch() {
+        let state = AppState::new(app_url());
+        assert!(state.hidden_at.lock().expect("hidden_at lock").is_some());
     }
 }
