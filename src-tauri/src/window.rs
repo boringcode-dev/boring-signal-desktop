@@ -8,6 +8,7 @@ use tauri_plugin_positioner::{Position, WindowExt};
 use url::Url;
 
 use crate::navigation::{classify_navigation, Navigation};
+use crate::state::AppState;
 
 pub const MAIN_WINDOW: &str = "main";
 
@@ -58,14 +59,19 @@ pub fn show_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };
+    let should_reload = app.state::<AppState>().take_should_reload();
     let _ = window.move_window(Position::TrayBottomCenter);
     clamp_to_monitor(&window);
     let _ = window.show();
     let _ = window.set_focus();
+    if should_reload {
+        let _ = window.reload();
+    }
 }
 
 pub fn hide_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        app.state::<AppState>().mark_hidden();
         let _ = window.hide();
     }
 }
