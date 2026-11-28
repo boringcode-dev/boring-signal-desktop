@@ -58,6 +58,7 @@ pub fn css() -> String {
     {
         format!(
             "html {{\n  background-color: var(--bg) !important;\n}}\n\
+             .site-footer {{\n  display: none !important;\n}}\n\
              html::after {{\n  content: \"\";\n  position: fixed;\n  top: 0;\n  \
              left: 0;\n  right: 0;\n  height: {arrow}px;\n  background: var(--bg);\n  \
              z-index: 2147483647;\n  pointer-events: none;\n}}\n\
@@ -68,7 +69,9 @@ pub fn css() -> String {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        "html {\n  background-color: var(--bg) !important;\n}".to_string()
+        "html {\n  background-color: var(--bg) !important;\n}\n\
+         .site-footer {\n  display: none !important;\n}"
+            .to_string()
     }
 }
 
@@ -123,6 +126,13 @@ mod tests {
         let segments = mask_segments(SETTINGS_WIDTH, SETTINGS_HEIGHT);
         assert_eq!(segments[0], PathSegment::Move(12.0, SETTINGS_HEIGHT - 10.0));
         assert!(segments.contains(&PathSegment::Line(SETTINGS_WIDTH / 2.0, SETTINGS_HEIGHT)));
+    }
+
+    #[test]
+    fn css_hides_the_site_footer() {
+        let css = css();
+        assert!(css.contains(".site-footer"));
+        assert!(css.contains("display: none !important"));
     }
 
     #[cfg(target_os = "macos")]
