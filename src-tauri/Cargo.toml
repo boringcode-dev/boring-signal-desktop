@@ -1,6 +1,6 @@
 [package]
 name = "signal-desktop"
-version = "0.2.0"
+version = "0.3.0"
 description = "signal. menu-bar reader"
 edition = "2021"
 
