@@ -52,6 +52,8 @@ pub fn create_main_window(app: &AppHandle, app_url: Url) -> tauri::Result<Webvie
         })
         .build()?;
 
+    window.set_zoom(chrome::MAIN_ZOOM)?;
+
     #[cfg(target_os = "macos")]
     if let Err(error) = crate::macos::apply_mask(&window, chrome::MAIN_WIDTH, chrome::MAIN_HEIGHT) {
         eprintln!("failed to apply popover mask: {error}");
