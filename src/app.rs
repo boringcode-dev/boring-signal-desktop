@@ -24,6 +24,7 @@ pub const SETTINGS_H: f64 = 320.0;
 #[cfg(not(target_os = "macos"))]
 pub const SETTINGS_H: f64 = 310.0;
 pub const POINTER_H: f64 = 10.0;
+#[cfg(target_os = "macos")]
 pub const CORNER_RADIUS: f64 = 12.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

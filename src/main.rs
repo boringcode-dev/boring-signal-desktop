@@ -1,4 +1,5 @@
 mod app;
+#[cfg(target_os = "macos")]
 mod chrome;
 mod client;
 #[cfg(all(unix, not(target_os = "macos")))]
