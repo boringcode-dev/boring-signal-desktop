@@ -64,7 +64,7 @@ pub struct StoredState {
 impl Default for StoredState {
     fn default() -> Self {
         StoredState {
-            theme: ThemeKey::Paper,
+            theme: ThemeKey::default(),
             density: DensityKey::Comfortable,
             sources: Vec::new(),
             visited: Vec::new(),
@@ -165,6 +165,7 @@ mod tests {
         let store = Store::at(dir.join("state.json"));
 
         assert_eq!(store.load(), StoredState::default());
+        assert_eq!(store.load().theme, ThemeKey::Auto);
     }
 
     #[test]
@@ -186,7 +187,7 @@ mod tests {
         let path = dir.join("state.json");
         std::fs::write(&path, r#"{"theme":"banana"}"#).expect("write");
 
-        assert_eq!(Store::at(path).load().theme, ThemeKey::Paper);
+        assert_eq!(Store::at(path).load().theme, StoredState::default().theme);
 
         let _ = std::fs::remove_dir_all(dir);
     }

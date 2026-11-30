@@ -25,9 +25,9 @@
 
 ## Screenshots
 
-| Feed | Settings |
-| --- | --- |
-| <img src="docs/assets/feed.png" alt="signal desktop feed popover" width="380" /> | <img src="docs/assets/settings.png" alt="signal desktop settings" width="380" /> |
+| Feed | Settings | Preview |
+| --- | --- | --- |
+| <img src="docs/assets/feed.png" alt="signal desktop feed popover" width="250" /> | <img src="docs/assets/settings.png" alt="signal desktop settings" width="250" /> | <img src="docs/assets/preview.png" alt="signal desktop article preview" width="250" /> |
 
 ---
 
@@ -73,12 +73,21 @@ xattr -dr com.apple.quarantine "/Applications/boring-signal.app"
 
 - **Menu-bar first** — no Dock icon, no app-switcher entry; lives in the menu bar.
 - **Rounded popover with a pointer** — a native `CAShapeLayer` mask shapes the macOS window.
-- **Native feed** — cards, source filters, search, and pagination rendered with native
-  widgets from the `signal.` JSON API; no webview anywhere.
+- **Native feed** — the web app's card anatomy (index, serif titles, source marks, hairlines,
+  skeleton loading), source filters, on-demand search, and pagination from the JSON API;
+  no webview anywhere.
+- **Six themes plus Auto** — Ink, Paper, Sepia, Terminal, Glacier, and Ember, or follow the
+  macOS appearance; density switches between comfortable and compact.
 - **Article preview** — headings, paragraphs, lists, quotes, code, images, tables, and rich
-  text render in the popover; failures show a readable reason.
+  text render in the popover; failures show a readable reason. Mermaid fences show their
+  source with a label (the web app renders the diagram).
+- **Bookmarks** — save from a card or the preview and read them from the Saved filter.
+- **Personalization** — add interests in Settings and read the For you filter, captioned with
+  how the list was picked.
+- **Source configuration** — choose which sources feed the All and For you views.
 - **Fast access** — left-click toggles the feed; right-click toggles settings.
-- **Keyboard** — Escape closes the preview, then clears the search, then hides the popover.
+- **Keyboard** — Escape closes the preview, then the search, then hides the popover; Enter
+  submits search.
 - **Sensible freshness** — reopening within 10 minutes keeps the feed exactly as left;
   reopening after a longer gap refetches it.
 - **Link hygiene** — only `http(s)` links leave the app; same-origin links open the preview.
@@ -200,7 +209,8 @@ Release builds are unsigned and unnotarized.
 - The rounded pointer chrome is macOS-only; Windows and Linux use a square window.
 - `boring-signal.app` is built for Apple Silicon (`aarch64`).
 - Windows and Linux packaging is out of scope.
-- No auto-update, offline reading, notifications, or personalization yet.
+- Mermaid diagrams render as labelled source blocks; rendering them needs a browser engine.
+- No auto-update, offline reading, or notifications.
 
 ---
 
