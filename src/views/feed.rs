@@ -5,12 +5,13 @@ use url::Url;
 use crate::client::{Api, ApiError, Item, ItemsQuery, ItemsResponse};
 use crate::navigation::{classify_navigation, Navigation};
 use crate::opener;
-use crate::store::{Store, StoredState};
+use crate::store::{Bookmark, Store, StoredState};
 use crate::theme::{display_font, palette, DensityKey, Palette, ThemeKey};
 
 pub const PAGE_LIMIT: u16 = 12;
 const MAX_VISITED: usize = 200;
 const SKELETON_ROWS: usize = 6;
+pub const BOOKMARKS_LIMIT: usize = 500;
 
 #[cfg(target_os = "macos")]
 const TOP_PAD: u16 = crate::app::POINTER_H as u16;
@@ -30,12 +31,14 @@ pub enum Filter {
     #[default]
     All,
     Source(String),
+    Saved,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Chip {
     All,
     Source(String),
+    Saved,
 }
 
 #[derive(Debug, Clone)]
@@ -52,6 +55,7 @@ pub enum FeedMsg {
     OpenPreview(String),
     OpenExternal(String),
     OpenSettings,
+    ToggleBookmark(String),
 }
 
 pub struct Feed {
@@ -70,6 +74,8 @@ pub struct Feed {
     pub system_dark: bool,
     pub density: DensityKey,
     pub visited: Vec<String>,
+    pub bookmarks: Vec<Bookmark>,
+    pub bookmarks_enabled: bool,
     error: Option<String>,
 }
 
@@ -102,6 +108,8 @@ impl Feed {
             system_dark: false,
             density,
             visited: stored.visited,
+            bookmarks: stored.bookmarks,
+            bookmarks_enabled: stored.bookmarks_enabled,
             error: None,
         }
     }
@@ -120,9 +128,17 @@ impl Feed {
             FeedMsg::SetFilter(filter) => {
                 self.filter = filter;
                 self.persist();
-                self.status = FeedStatus::Loading;
                 self.page = 0;
                 self.error = None;
+                if self.filter == Filter::Saved {
+                    self.status = if self.bookmarks.is_empty() {
+                        FeedStatus::Empty
+                    } else {
+                        FeedStatus::Ready
+                    };
+                    return Task::none();
+                }
+                self.status = FeedStatus::Loading;
                 self.load_page()
             }
             FeedMsg::SearchChanged(value) => {
@@ -201,6 +217,10 @@ impl Feed {
                 Task::none()
             }
             FeedMsg::OpenSettings => Task::none(),
+            FeedMsg::ToggleBookmark(url) => {
+                self.toggle_bookmark_for(&url);
+                Task::none()
+            }
         }
     }
 
@@ -292,6 +312,9 @@ impl Feed {
         for source in &self.sources {
             chips = chips.push(self.chip(Chip::Source(source.clone()), palette));
         }
+        if self.bookmarks_enabled {
+            chips = chips.push(self.chip(Chip::Saved, palette));
+        }
 
         row![
             chips,
@@ -307,6 +330,7 @@ impl Feed {
         let active = match (&chip, &self.filter) {
             (Chip::All, Filter::All) => true,
             (Chip::Source(source), Filter::Source(active)) => source == active,
+            (Chip::Saved, Filter::Saved) => true,
             _ => false,
         };
         let label = match &chip {
@@ -319,6 +343,7 @@ impl Feed {
                     mark
                 }
             }
+            Chip::Saved => "SAVED".to_string(),
         };
         let next = filter_for_chip(&self.filter, &chip);
 
@@ -347,6 +372,10 @@ impl Feed {
     }
 
     fn list(&self, palette: Palette) -> Element<'_, FeedMsg> {
+        if self.filter == Filter::Saved {
+            return self.saved_list(palette);
+        }
+
         match self.status {
             FeedStatus::Loading if self.items.is_empty() => self.skeletons(palette),
             FeedStatus::Error => column![
@@ -408,8 +437,10 @@ impl Feed {
         .spacing(6)
         .align_y(Alignment::Center);
 
+        host_row = host_row.push(Space::new().width(Length::Fill));
+        host_row = host_row.push(self.bookmark_button(&item.url, palette));
+
         if let Some(comments) = &item.comments_url {
-            host_row = host_row.push(Space::new().width(Length::Fill));
             host_row = host_row.push(
                 button(text("comments").size(10).color(palette.accent))
                     .on_press(FeedMsg::OpenExternal(comments.clone()))
@@ -453,6 +484,89 @@ impl Feed {
         .into()
     }
 
+    fn saved_list(&self, palette: Palette) -> Element<'_, FeedMsg> {
+        if self.bookmarks.is_empty() {
+            return text(empty_saved_copy())
+                .size(12)
+                .color(palette.muted)
+                .into();
+        }
+
+        let mut cards = column![].spacing(0);
+        for (index, bookmark) in self.bookmarks.iter().enumerate() {
+            if index > 0 {
+                cards = cards.push(hairline(palette));
+            }
+            cards = cards.push(self.bookmark_card(bookmark, palette));
+        }
+        cards.into()
+    }
+
+    fn bookmark_card<'a>(
+        &'a self,
+        bookmark: &'a Bookmark,
+        palette: Palette,
+    ) -> Element<'a, FeedMsg> {
+        let vertical = match self.density {
+            DensityKey::Comfortable => 13.0,
+            DensityKey::Compact => 8.0,
+        };
+
+        let title = text(&bookmark.title)
+            .size(16)
+            .font(display_font())
+            .color(palette.text);
+
+        let host_row = row![
+            mark_tile(&bookmark.source, palette),
+            text(&bookmark.host).size(11).color(palette.muted),
+            Space::new().width(Length::Fill),
+            self.bookmark_button(&bookmark.url, palette),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        button(column![title, host_row].spacing(5))
+            .on_press(FeedMsg::OpenPreview(bookmark.url.clone()))
+            .width(Length::Fill)
+            .padding(Padding {
+                top: vertical,
+                right: 12.0,
+                bottom: vertical,
+                left: 4.0,
+            })
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: if hovered {
+                        Some(palette.accent_soft.into())
+                    } else {
+                        None
+                    },
+                    text_color: palette.text,
+                    ..button::Style::default()
+                }
+            })
+            .into()
+    }
+
+    fn bookmark_button(&self, url: &str, palette: Palette) -> Element<'static, FeedMsg> {
+        let saved = self.is_bookmarked(url);
+        button(
+            text(if saved { "Saved" } else { "Save" })
+                .size(10)
+                .color(if saved { palette.accent } else { palette.muted }),
+        )
+        .on_press(FeedMsg::ToggleBookmark(url.to_string()))
+        .padding([0, 2])
+        .style(move |_, _| button::Style {
+            background: None,
+            text_color: if saved { palette.accent } else { palette.muted },
+            ..button::Style::default()
+        })
+        .into()
+    }
+
     fn skeletons(&self, palette: Palette) -> Element<'static, FeedMsg> {
         let mut rows = column![].spacing(0);
         for index in 0..SKELETON_ROWS {
@@ -465,6 +579,9 @@ impl Feed {
     }
 
     fn load_page(&self) -> Task<FeedMsg> {
+        if self.filter == Filter::Saved {
+            return Task::none();
+        }
         self.api
             .items(items_query(
                 &self.submitted_search,
@@ -477,7 +594,7 @@ impl Feed {
 
     fn filter_sources(&self) -> Vec<String> {
         match &self.filter {
-            Filter::All => Vec::new(),
+            Filter::All | Filter::Saved => Vec::new(),
             Filter::Source(source) => vec![source.clone()],
         }
     }
@@ -489,6 +606,26 @@ impl Feed {
                 Navigation::Ignore
             ),
             Err(_) => false,
+        }
+    }
+
+    pub fn is_bookmarked(&self, url: &str) -> bool {
+        self.bookmarks.iter().any(|bookmark| bookmark.url == url)
+    }
+
+    fn toggle_bookmark_for(&mut self, url: &str) {
+        if self.bookmarks.iter().any(|bookmark| bookmark.url == url) {
+            self.bookmarks.retain(|bookmark| bookmark.url != url);
+        } else if let Some(item) = self.items.iter().find(|item| item.url == url) {
+            toggle_bookmark(&mut self.bookmarks, item);
+        }
+        self.persist();
+        if self.filter == Filter::Saved {
+            self.status = if self.bookmarks.is_empty() {
+                FeedStatus::Empty
+            } else {
+                FeedStatus::Ready
+            };
         }
     }
 
@@ -515,6 +652,11 @@ impl Feed {
             density: self.density,
             sources: self.filter_sources(),
             visited: self.visited.clone(),
+            bookmarks: self.bookmarks.clone(),
+            bookmarks_enabled: self.bookmarks_enabled,
+            article_preview: true,
+            mermaid: true,
+            interests: Vec::new(),
         };
         if let Err(error) = self.store.save(&state) {
             eprintln!("failed to save state: {error}");
@@ -631,7 +773,34 @@ pub fn filter_for_chip(current: &Filter, chip: &Chip) -> Filter {
             Filter::Source(active) if active == source => Filter::All,
             _ => Filter::Source(source.clone()),
         },
+        Chip::Saved => Filter::Saved,
     }
+}
+
+pub fn toggle_bookmark(bookmarks: &mut Vec<Bookmark>, item: &Item) -> bool {
+    if let Some(position) = bookmarks
+        .iter()
+        .position(|bookmark| bookmark.url == item.url)
+    {
+        bookmarks.remove(position);
+        false
+    } else {
+        bookmarks.insert(
+            0,
+            Bookmark {
+                url: item.url.clone(),
+                title: item.title.clone(),
+                source: item.source.clone(),
+                host: item.host.clone(),
+            },
+        );
+        bookmarks.truncate(BOOKMARKS_LIMIT);
+        true
+    }
+}
+
+pub fn empty_saved_copy() -> &'static str {
+    "No saved articles yet. Tap the bookmark icon on any card to save it for later."
 }
 
 pub fn source_mark(source: &str) -> String {
@@ -746,6 +915,36 @@ mod tests {
             DensityKey::Comfortable,
             sources,
         )
+    }
+
+    #[test]
+    fn bookmarks_add_remove_and_cap() {
+        let mut bookmarks = Vec::new();
+        assert!(toggle_bookmark(&mut bookmarks, &item(1)));
+        assert!(toggle_bookmark(&mut bookmarks, &item(2)));
+        assert_eq!(bookmarks.len(), 2);
+        assert_eq!(bookmarks[0].url, "https://example.com/2");
+
+        assert!(!toggle_bookmark(&mut bookmarks, &item(1)));
+        assert_eq!(bookmarks.len(), 1);
+
+        let mut full = Vec::new();
+        for index in 0..501 {
+            toggle_bookmark(&mut full, &item(index));
+        }
+        assert_eq!(full.len(), 500);
+        assert_eq!(full[0].url, "https://example.com/500");
+        assert!(!full
+            .iter()
+            .any(|bookmark| bookmark.url == "https://example.com/0"));
+    }
+
+    #[test]
+    fn saved_empty_state_uses_the_web_copy() {
+        assert_eq!(
+            empty_saved_copy(),
+            "No saved articles yet. Tap the bookmark icon on any card to save it for later."
+        );
     }
 
     #[test]

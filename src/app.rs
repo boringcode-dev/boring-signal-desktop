@@ -174,6 +174,13 @@ impl App {
             Message::Feed(feed_message) => {
                 return self.feed.update(feed_message).map(Message::Feed);
             }
+            Message::Preview(PreviewMsg::ToggleBookmark(url)) => {
+                let _ = self.feed.update(FeedMsg::ToggleBookmark(url.clone()));
+                if let Some(preview) = &mut self.preview {
+                    preview.bookmarked = self.feed.is_bookmarked(&url);
+                }
+                return Task::none();
+            }
             Message::Preview(PreviewMsg::Close) => {
                 self.preview = None;
                 return Task::none();
@@ -307,6 +314,7 @@ impl App {
 
     fn open_preview(&mut self, url: String) -> Task<Message> {
         let mut preview = PreviewState::new(self.api.clone());
+        preview.bookmarked = self.feed.is_bookmarked(&url);
         let task = preview.open(url);
         self.preview = Some(preview);
         task.map(Message::Preview)

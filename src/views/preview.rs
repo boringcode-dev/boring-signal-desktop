@@ -34,6 +34,7 @@ pub enum PreviewMsg {
     Close,
     OpenExternal(String),
     ImageLoaded(String, Result<Handle, String>),
+    ToggleBookmark(String),
 }
 
 pub struct PreviewState {
@@ -41,6 +42,7 @@ pub struct PreviewState {
     pub response: Option<PreviewResponse>,
     pub status: PreviewStatus,
     pub images: HashMap<String, ImageStatus>,
+    pub bookmarked: bool,
     error: Option<String>,
 }
 
@@ -51,6 +53,7 @@ impl PreviewState {
             response: None,
             status: PreviewStatus::Loading,
             images: HashMap::new(),
+            bookmarked: false,
             error: None,
         }
     }
@@ -111,7 +114,7 @@ impl PreviewState {
                 }
                 Task::none()
             }
-            PreviewMsg::Close => Task::none(),
+            PreviewMsg::Close | PreviewMsg::ToggleBookmark(_) => Task::none(),
         }
     }
 
@@ -195,20 +198,36 @@ impl PreviewState {
         }
 
         if is_http(&response.url) {
+            let saved = self.bookmarked;
             article = article.push(
-                button(text("Open in browser").size(12))
-                    .on_press(PreviewMsg::OpenExternal(response.url.clone()))
+                row![
+                    button(text("Open in browser").size(12))
+                        .on_press(PreviewMsg::OpenExternal(response.url.clone()))
+                        .padding([4, 8])
+                        .style(move |_, _| button::Style {
+                            background: Some(palette.surface.into()),
+                            text_color: palette.accent,
+                            border: Border {
+                                color: palette.border,
+                                width: 1.0,
+                                radius: 6.0.into(),
+                            },
+                            ..button::Style::default()
+                        }),
+                    button(
+                        text(if saved { "Saved" } else { "Save" })
+                            .size(12)
+                            .color(if saved { palette.accent } else { palette.muted }),
+                    )
+                    .on_press(PreviewMsg::ToggleBookmark(response.url.clone()))
                     .padding([4, 8])
                     .style(move |_, _| button::Style {
-                        background: Some(palette.surface.into()),
-                        text_color: palette.accent,
-                        border: Border {
-                            color: palette.border,
-                            width: 1.0,
-                            radius: 6.0.into(),
-                        },
+                        background: None,
+                        text_color: if saved { palette.accent } else { palette.muted },
                         ..button::Style::default()
                     }),
+                ]
+                .spacing(6),
             );
         }
 

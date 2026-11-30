@@ -26,6 +26,18 @@ impl fmt::Display for StoreError {
 impl std::error::Error for StoreError {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bookmark {
+    pub url: String,
+    pub title: String,
+    pub source: String,
+    pub host: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredState {
     #[serde(default)]
     pub theme: ThemeKey,
@@ -35,6 +47,16 @@ pub struct StoredState {
     pub sources: Vec<String>,
     #[serde(default)]
     pub visited: Vec<String>,
+    #[serde(default)]
+    pub bookmarks: Vec<Bookmark>,
+    #[serde(default = "default_true")]
+    pub bookmarks_enabled: bool,
+    #[serde(default = "default_true")]
+    pub article_preview: bool,
+    #[serde(default = "default_true")]
+    pub mermaid: bool,
+    #[serde(default)]
+    pub interests: Vec<String>,
 }
 
 impl Default for StoredState {
@@ -44,6 +66,11 @@ impl Default for StoredState {
             density: DensityKey::Comfortable,
             sources: Vec::new(),
             visited: Vec::new(),
+            bookmarks: Vec::new(),
+            bookmarks_enabled: true,
+            article_preview: true,
+            mermaid: true,
+            interests: Vec::new(),
         }
     }
 }
@@ -120,6 +147,7 @@ mod tests {
             density: DensityKey::Compact,
             sources: vec!["hackernews".to_string()],
             visited: vec!["https://example.com".to_string()],
+            ..StoredState::default()
         };
 
         store.save(&state).expect("save");
