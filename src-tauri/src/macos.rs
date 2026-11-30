@@ -1,10 +1,21 @@
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSView};
+use objc2_app_kit::{NSApplication, NSEvent, NSScreen, NSView};
 use objc2_core_graphics::CGMutablePath;
 use objc2_quartz_core::CAShapeLayer;
 use tauri::{AppHandle, WebviewWindow};
 
 use crate::chrome::{mask_segments, PathSegment};
+
+/// The mouse location in global top-left logical points. Used to resolve which
+/// display a menu-bar click belongs to when displays have different scales.
+pub fn cursor_location() -> Option<(f64, f64)> {
+    let mtm = MainThreadMarker::new()?;
+    let location = NSEvent::mouseLocation();
+    let screens = NSScreen::screens(mtm);
+    let primary = screens.firstObject()?;
+    let height = primary.frame().size.height;
+    Some((location.x, height - location.y))
+}
 
 /// Makes the Accessory app active before showing the popover. Without this,
 /// the window can be shown without becoming key, and the focus-loss handler

@@ -98,8 +98,10 @@ attach `on_navigation` and `on_new_window` handlers.
   keeps content out of the pointer.
 - `always_on_top(true)`, `skip_taskbar(true)`, not resizable.
 - Created hidden at startup; the tray click shows the relevant window, positions it
-  under the tray icon (tauri-plugin-positioner, `TrayBottomCenter`), clamps it to
-  the monitor, and focuses it. The app is activated first so the Accessory app
+  under the tray icon, clamps it to the tray's monitor, and focuses it. Tray events
+  report the icon rect in the screen's physical pixels, so the shell resolves the
+  cursor's display before converting to logical points; on mixed-scale setups the
+  physical point alone is ambiguous. The app is activated first so the Accessory app
   actually becomes key; otherwise hide-on-blur would close the popover immediately.
 - Launching the app again, for example from Finder while Launch at Login is active,
   exits the second instance and shows the existing feed popover instead of adding a
@@ -232,7 +234,7 @@ boring-signal-desktop/
 │   ├── ci.yml
 │   └── release.yml
 └── src-tauri/
-    ├── Cargo.toml               # tauri v2, tray-icon feature, plugins
+    ├── Cargo.toml               # tauri v2, tray-icon feature, single-instance
     ├── build.rs
     ├── tauri.conf.json          # window defaults, bundle identity, icons
     ├── capabilities/
@@ -247,7 +249,7 @@ boring-signal-desktop/
         ├── tray.rs              # left/right tray events
         ├── settings.rs          # settings commands + label/URL tests
         ├── chrome.rs            # popover CSS and mask geometry
-        └── macos.rs             # NSApplication activation and CAShapeLayer mask
+        └── macos.rs             # NSApplication activation, cursor location, mask
 ```
 
 The repo is independent of `../boring-signal`. Icon source art is copied once from
@@ -303,8 +305,9 @@ Manual, on the built app:
   behavior for `target="_blank"` in WKWebView early, since the web app relies on it.
 - **Escape-to-close.** Deferred for the remote feed because the web app does not give
   a reliable page-consumed signal. The local settings page closes on Escape.
-- **Positioning across displays.** TrayBottomCenter positioning must handle a
-  secondary monitor and screen edges; clamp the window to the visible frame.
+- **Positioning across displays.** Menu-bar icons live on displays with different
+  backing scales; the tray rect is physical, so the shell resolves the cursor's
+  display and converts to logical points before clamping to that monitor's frame.
 - **Site changes.** The app depends on the site's origin and its use of
   `target="_blank"`, not on DOM structure. The navigation policy is intentionally
   structural, not selector-based, to stay resilient.
