@@ -1,7 +1,13 @@
-use iced::widget::{center, text};
-use iced::window;
-use iced::{Element, Task};
+use iced::widget::{center, column, container, text, text_input};
+use iced::window::{self, Event as WindowEvent, Id as WindowId, Mode};
+use iced::{Element, Subscription, Task};
+use tray_icon::TrayIcon;
 use winit::dpi::PhysicalPosition;
+
+use crate::platform;
+use crate::position;
+use crate::single_instance::{self, InstanceError, InstanceGuard};
+use crate::tray;
 
 #[cfg(target_os = "macos")]
 pub const POPOVER_H: f64 = 650.0;
@@ -35,40 +41,87 @@ pub enum WindowAction {
     Position(PhysicalPosition<i32>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Message {
     Show,
     ToggleSettings,
     Hide,
     Quit,
-    WindowReady(Option<window::Id>),
+    SearchChanged(String),
+    Window(WindowId, WindowEvent),
+    MaskApplied(Result<(), String>),
 }
 
 pub struct App {
     pub window: WindowState,
     pub window_action: Option<WindowAction>,
-    window_id: Option<window::Id>,
+    window_id: Option<WindowId>,
+    tray: Option<TrayIcon>,
+    guard: Option<InstanceGuard>,
+    scratch: String,
 }
 
 impl App {
     pub fn new() -> (App, Task<Message>) {
         #[cfg(target_os = "macos")]
-        hide_dock_icon();
+        crate::macos::set_accessory_policy();
+
+        let guard = match single_instance::acquire() {
+            Ok(guard) => Some(guard),
+            Err(InstanceError::AlreadyRunning) => std::process::exit(0),
+            Err(error) => {
+                eprintln!("single-instance guard failed: {error}");
+                None
+            }
+        };
+
+        let sender = crate::wake_channel();
+        if let Some(guard) = &guard {
+            single_instance::spawn_show_receiver(guard, sender.clone());
+        }
+
+        let tray = match tray::init(sender) {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("tray icon failed: {error}");
+                std::process::exit(1);
+            }
+        };
 
         let app = App {
             window: WindowState {
                 view: View::Feed,
-                visible: true,
+                visible: false,
             },
             window_action: None,
             window_id: None,
+            tray,
+            guard,
+            scratch: String::new(),
         };
-        let task = window::latest().map(Message::WindowReady);
-        (app, task)
+        (app, Task::none())
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        Subscription::batch([
+            iced::window::events().map(|(id, event)| Message::Window(id, event)),
+            Subscription::run(crate::wake_stream),
+        ])
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Window(id, event) => return self.on_window_event(id, event),
+            Message::SearchChanged(value) => {
+                self.scratch = value;
+                return Task::none();
+            }
+            Message::MaskApplied(Ok(())) => return Task::none(),
+            Message::MaskApplied(Err(error)) => {
+                eprintln!("failed to apply popover mask: {error}");
+                return Task::none();
+            }
+            Message::Quit => return iced::exit(),
             Message::Show => {
                 if self.window.visible && self.window.view == View::Feed {
                     self.window.visible = false;
@@ -93,48 +146,123 @@ impl App {
                 self.window.visible = false;
                 self.window_action = Some(WindowAction::Hide);
             }
-            Message::Quit => return iced::exit(),
-            Message::WindowReady(id) => self.window_id = id,
         }
 
         match self.window_action.take() {
-            Some(action) => apply(action, self.window_id),
+            Some(action) => self.apply(action),
             None => Task::none(),
         }
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        center(text("signal.").size(28)).into()
+        let label = match self.window.view {
+            View::Feed => "feed",
+            View::Settings => "settings",
+        };
+        container(center(
+            column![
+                text("signal.").size(28),
+                text(label),
+                text_input("Search", &self.scratch).on_input(Message::SearchChanged),
+            ]
+            .spacing(12)
+            .width(320),
+        ))
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+        .style(|_| container::Style {
+            background: Some(iced::Background::Color(iced::Color::from_rgb(
+                0.12, 0.12, 0.14,
+            ))),
+            ..container::Style::default()
+        })
+        .into()
     }
-}
 
-fn apply(action: WindowAction, window_id: Option<window::Id>) -> Task<Message> {
-    let Some(id) = window_id else {
-        return Task::none();
-    };
-    match action {
-        WindowAction::Show(_) => Task::batch([
-            window::set_mode(id, window::Mode::Windowed),
-            window::gain_focus(id),
-        ]),
-        WindowAction::Hide => window::set_mode(id, window::Mode::Hidden),
-        WindowAction::Focus => window::gain_focus(id),
-        WindowAction::Position(position) => {
-            window::move_to(id, iced::Point::new(position.x as f32, position.y as f32))
+    fn on_window_event(&mut self, id: WindowId, event: WindowEvent) -> Task<Message> {
+        match event {
+            WindowEvent::Opened { .. } => {
+                self.window_id = Some(id);
+                let (width, height) = self.size();
+                window::run(id, move |window| {
+                    platform::apply_mask(window, width, height)
+                })
+                .map(Message::MaskApplied)
+            }
+            WindowEvent::CloseRequested => {
+                self.window.visible = false;
+                window::set_mode(id, Mode::Hidden)
+            }
+            WindowEvent::Unfocused if !cfg!(debug_assertions) && self.window.visible => {
+                self.window.visible = false;
+                window::set_mode(id, Mode::Hidden)
+            }
+            _ => Task::none(),
         }
     }
+
+    fn apply(&self, action: WindowAction) -> Task<Message> {
+        let Some(id) = self.window_id else {
+            return Task::none();
+        };
+        match action {
+            WindowAction::Show(view) => {
+                let (width, height) = size_of(view);
+                platform::activate_app();
+                let placement = self.placement(view);
+                let mut tasks = vec![
+                    window::resize::<Message>(id, iced::Size::new(width as f32, height as f32)),
+                    window::set_mode::<Message>(id, Mode::Windowed),
+                    window::gain_focus::<Message>(id),
+                    window::run(id, move |window| {
+                        platform::apply_mask(window, width, height)
+                    })
+                    .map(Message::MaskApplied),
+                ];
+                if let Some((x, y)) = placement {
+                    tasks.push(window::move_to::<Message>(
+                        id,
+                        iced::Point::new(x as f32, y as f32),
+                    ));
+                }
+                Task::batch(tasks)
+            }
+            WindowAction::Hide => window::set_mode(id, Mode::Hidden),
+            WindowAction::Focus => window::gain_focus(id),
+            WindowAction::Position(position) => {
+                window::move_to(id, iced::Point::new(position.x as f32, position.y as f32))
+            }
+        }
+    }
+
+    fn size(&self) -> (f64, f64) {
+        size_of(self.window.view)
+    }
+
+    fn placement(&self, view: View) -> Option<(i32, i32)> {
+        let tray = self.tray.as_ref().and_then(position::tray_rect);
+        let anchor = tray
+            .map(|rect| {
+                (
+                    f64::from(rect.x) + f64::from(rect.w) / 2.0,
+                    f64::from(rect.y),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
+        let monitor = position::monitor_rect(anchor)?;
+        let (width, height) = size_of(view);
+        Some(position::place_popover(
+            tray,
+            None,
+            (width as u32, height as u32),
+            monitor,
+        ))
+    }
 }
 
-/// A menu-bar app has no Dock tile; `LSUIElement` covers bundled builds, this
-/// covers `cargo run`.
-#[cfg(target_os = "macos")]
-fn hide_dock_icon() {
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    let app = NSApplication::sharedApplication(mtm);
-    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+fn size_of(view: View) -> (f64, f64) {
+    match view {
+        View::Feed => (POPOVER_W, POPOVER_H),
+        View::Settings => (POPOVER_W, SETTINGS_H),
+    }
 }
