@@ -1,0 +1,36 @@
+[package]
+name = "boring-signal-desktop"
+version = "0.3.0"
+description = "signal. menu-bar reader"
+edition = "2021"
+
+[[bin]]
+name = "boring-signal"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14.0", features = ["tokio", "image"] }
+iced_winit = "0.14.1"
+winit = "0.30.13"
+tray-icon = "0.27.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+url = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+open = "5.4.5"
+dirs = "7.0.0"
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-graphics = "0.3"
+objc2-quartz-core = "0.3"
+smappservice-rs = "0.1.3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
