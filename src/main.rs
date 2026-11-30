@@ -14,6 +14,8 @@ mod platform;
 mod position;
 mod single_instance;
 mod state;
+mod store;
+mod theme;
 mod tray;
 #[cfg(target_os = "windows")]
 mod windows;
