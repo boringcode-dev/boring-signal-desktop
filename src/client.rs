@@ -82,6 +82,18 @@ pub struct PreviewResponse {
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
+pub struct PersonalizeResponse {
+    #[serde(default)]
+    pub generated_at: Option<String>,
+    #[serde(default)]
+    pub personalization: Option<String>,
+    pub has_next: bool,
+    #[serde(default)]
+    pub items: Vec<Item>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Block {
     #[serde(rename = "type")]
     pub kind: BlockKind,
@@ -291,6 +303,32 @@ impl Api {
         })
     }
 
+    pub fn personalize(
+        &self,
+        query: ItemsQuery,
+        interests: &[String],
+    ) -> Task<Result<PersonalizeResponse, ApiError>> {
+        let api = self.clone();
+        let body = personalize_body(&query, interests);
+        Task::future(async move {
+            let endpoint = api.endpoint("/api/personalize")?;
+            let response = api
+                .http
+                .post(endpoint)
+                .timeout(std::time::Duration::from_secs(30))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|error| ApiError::Network(error.to_string()))?;
+            let status = response.status().as_u16();
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|error| ApiError::Network(error.to_string()))?;
+            decode(&bytes, status)
+        })
+    }
+
     pub fn image(&self, url: &str) -> Task<Result<Vec<u8>, ApiError>> {
         let api = self.clone();
         let url = url.to_string();
@@ -372,6 +410,26 @@ where
 
 fn decode_items(body: &[u8], status: u16) -> Result<ItemsResponse, ApiError> {
     decode(body, status)
+}
+
+pub fn personalize_body(query: &ItemsQuery, interests: &[String]) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "interests": interests.join(", "),
+        "limit": query.limit,
+        "offset": query.offset,
+    });
+    if !query.sources.is_empty() {
+        body["sources"] = serde_json::json!(query.sources);
+    }
+    body
+}
+
+pub fn personalization_caption(value: Option<&str>) -> Option<&'static str> {
+    Some(match value {
+        Some("llm") => "Picked by the model",
+        Some("similarity") => "Picked by similarity",
+        _ => "No personalization available",
+    })
 }
 
 pub fn decode_preview(body: &[u8], status: u16) -> Result<PreviewResponse, ApiError> {
@@ -487,6 +545,61 @@ mod tests {
                 BlockKind::Table,
                 BlockKind::Unknown,
             ]
+        );
+    }
+
+    #[test]
+    fn personalize_body_carries_interests_and_paging() {
+        let query = ItemsQuery {
+            source: None,
+            sources: vec!["hn".to_string()],
+            q: Some("ignored".to_string()),
+            limit: 12,
+            offset: 24,
+        };
+        let body = personalize_body(&query, &["type systems".to_string(), "rust".to_string()]);
+
+        assert_eq!(body["interests"], "type systems, rust");
+        assert_eq!(body["sources"], serde_json::json!(["hn"]));
+        assert_eq!(body["limit"], 12);
+        assert_eq!(body["offset"], 24);
+        assert!(body.get("source").is_none());
+        assert!(body.get("q").is_none());
+
+        let unrestricted = personalize_body(
+            &ItemsQuery {
+                source: None,
+                sources: Vec::new(),
+                q: None,
+                limit: 12,
+                offset: 0,
+            },
+            &["rust".to_string()],
+        );
+        assert!(unrestricted.get("sources").is_none());
+    }
+
+    #[test]
+    fn personalization_captions_cover_results() {
+        assert_eq!(
+            personalization_caption(Some("llm")),
+            Some("Picked by the model")
+        );
+        assert_eq!(
+            personalization_caption(Some("similarity")),
+            Some("Picked by similarity")
+        );
+        assert_eq!(
+            personalization_caption(Some("none")),
+            Some("No personalization available")
+        );
+        assert_eq!(
+            personalization_caption(Some("banana")),
+            Some("No personalization available")
+        );
+        assert_eq!(
+            personalization_caption(None),
+            Some("No personalization available")
         );
     }
 

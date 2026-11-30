@@ -1,4 +1,4 @@
-use iced::widget::{button, column, container, row, scrollable, text, toggler, Space};
+use iced::widget::{button, column, container, row, scrollable, text, text_input, toggler, Space};
 use iced::{Alignment, Border, Element, Length, Padding, Task};
 
 use crate::client::ApiError;
@@ -18,6 +18,8 @@ const TOP_PAD: u16 = 12;
 
 #[derive(Debug, Clone)]
 pub enum SettingsMsg {
+    InterestsChanged(String),
+    SaveInterests,
     SetTheme(ThemeKey),
     SetDensity(DensityKey),
     ToggleLoginItem(bool),
@@ -31,6 +33,8 @@ pub enum SettingsMsg {
 pub struct SettingsView {
     pub login: LoginItemStatus,
     pub version: Option<String>,
+    pub interests: Vec<String>,
+    pub interests_text: String,
 }
 
 impl SettingsView {
@@ -41,6 +45,8 @@ impl SettingsView {
                 needs_approval: false,
             },
             version: None,
+            interests: Vec::new(),
+            interests_text: String::new(),
         }
     }
 
@@ -52,6 +58,11 @@ impl SettingsView {
                 )
             }),
             SettingsMsg::SetTheme(_) | SettingsMsg::SetDensity(_) => Task::none(),
+            SettingsMsg::SaveInterests => Task::none(),
+            SettingsMsg::InterestsChanged(value) => {
+                self.interests_text = value;
+                Task::none()
+            }
             SettingsMsg::LoginItemResult(result) => {
                 match result {
                     Ok(status) => self.login = status,
@@ -178,6 +189,31 @@ impl SettingsView {
         ]
         .spacing(6);
 
+        let personalization = column![
+            text("Personalization").size(13).color(palette.text),
+            text("Interests, separated by commas. Powers the For you filter.")
+                .size(11)
+                .color(palette.muted),
+            row![
+                text_input("e.g. type systems, rust, compilers", &self.interests_text)
+                    .on_input(SettingsMsg::InterestsChanged)
+                    .on_submit(SettingsMsg::SaveInterests)
+                    .padding(6)
+                    .width(Length::Fill),
+                button(text("Save").size(11).color(palette.accent))
+                    .on_press(SettingsMsg::SaveInterests)
+                    .padding([4, 8])
+                    .style(move |_, _| button::Style {
+                        background: None,
+                        text_color: palette.accent,
+                        ..button::Style::default()
+                    }),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(6);
+
         let about = column![
             text("About").size(13).color(palette.text),
             text("A tiny menu-bar reader for engineering and research signals.")
@@ -211,6 +247,7 @@ impl SettingsView {
             title,
             section(startup, palette),
             section(appearance, palette),
+            section(personalization, palette),
             section(about, palette),
             footer
         ]
@@ -251,6 +288,27 @@ fn section<'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+pub fn parse_interests(raw: &str) -> Vec<String> {
+    let mut interests: Vec<String> = Vec::new();
+    for part in raw.split([',', '\n']) {
+        let value = part.trim();
+        if value.is_empty() {
+            continue;
+        }
+        if interests
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(value))
+        {
+            continue;
+        }
+        interests.push(value.to_string());
+        if interests.len() == 20 {
+            break;
+        }
+    }
+    interests
 }
 
 fn labeled_choices<'a>(
@@ -323,5 +381,28 @@ fn login_toggle(enabled: bool) -> Element<'static, SettingsMsg> {
             .into()
     } else {
         toggler(enabled).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_interests_trims_dedupes_and_caps() {
+        assert_eq!(
+            parse_interests("Type Systems, rust\n\nRUST\n types "),
+            vec![
+                "Type Systems".to_string(),
+                "rust".to_string(),
+                "types".to_string()
+            ]
+        );
+
+        let raw = (0..25)
+            .map(|index| format!("interest {index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert_eq!(parse_interests(&raw).len(), 20);
     }
 }

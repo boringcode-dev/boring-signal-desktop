@@ -2,7 +2,9 @@ use iced::widget::{button, column, container, row, scrollable, text, text_input,
 use iced::{Alignment, Border, Element, Length, Padding, Task};
 use url::Url;
 
-use crate::client::{Api, ApiError, Item, ItemsQuery, ItemsResponse};
+use crate::client::{
+    personalization_caption, Api, ApiError, Item, ItemsQuery, ItemsResponse, PersonalizeResponse,
+};
 use crate::navigation::{classify_navigation, Navigation};
 use crate::opener;
 use crate::store::{Bookmark, Store, StoredState};
@@ -32,6 +34,7 @@ pub enum Filter {
     All,
     Source(String),
     Saved,
+    ForYou,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +42,7 @@ pub enum Chip {
     All,
     Source(String),
     Saved,
+    ForYou,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +60,7 @@ pub enum FeedMsg {
     OpenExternal(String),
     OpenSettings,
     ToggleBookmark(String),
+    PersonalizeLoaded(Result<PersonalizeResponse, ApiError>),
 }
 
 pub struct Feed {
@@ -76,6 +81,8 @@ pub struct Feed {
     pub visited: Vec<String>,
     pub bookmarks: Vec<Bookmark>,
     pub bookmarks_enabled: bool,
+    pub interests: Vec<String>,
+    pub caption: Option<&'static str>,
     error: Option<String>,
 }
 
@@ -110,6 +117,8 @@ impl Feed {
             visited: stored.visited,
             bookmarks: stored.bookmarks,
             bookmarks_enabled: stored.bookmarks_enabled,
+            interests: stored.interests.clone(),
+            caption: None,
             error: None,
         }
     }
@@ -120,6 +129,7 @@ impl Feed {
                 self.status = FeedStatus::Loading;
                 self.page = 0;
                 self.error = None;
+                self.caption = None;
                 Task::batch([
                     self.load_page(),
                     self.api.sources().map(FeedMsg::SourcesLoaded),
@@ -130,6 +140,7 @@ impl Feed {
                 self.persist();
                 self.page = 0;
                 self.error = None;
+                self.caption = None;
                 if self.filter == Filter::Saved {
                     self.status = if self.bookmarks.is_empty() {
                         FeedStatus::Empty
@@ -151,6 +162,7 @@ impl Feed {
                 self.status = FeedStatus::Loading;
                 self.page = 0;
                 self.error = None;
+                self.caption = None;
                 self.load_page()
             }
             FeedMsg::ClearSearch => {
@@ -159,6 +171,7 @@ impl Feed {
                 self.status = FeedStatus::Loading;
                 self.page = 0;
                 self.error = None;
+                self.caption = None;
                 self.load_page()
             }
             FeedMsg::ToggleSearch => {
@@ -217,6 +230,30 @@ impl Feed {
                 Task::none()
             }
             FeedMsg::OpenSettings => Task::none(),
+            FeedMsg::PersonalizeLoaded(result) => {
+                match result {
+                    Ok(response) => {
+                        self.caption = personalization_caption(response.personalization.as_deref());
+                        self.has_next = response.has_next;
+                        let items = ItemsResponse {
+                            generated_at: response.generated_at,
+                            source: None,
+                            sources: Vec::new(),
+                            query: None,
+                            offset: 0,
+                            limit: PAGE_LIMIT,
+                            has_next: response.has_next,
+                            items: response.items,
+                        };
+                        self.status = merge_items(&mut self.items, items, self.page);
+                    }
+                    Err(error) => {
+                        self.status = FeedStatus::Error;
+                        self.error = Some(error.to_string());
+                    }
+                }
+                Task::none()
+            }
             FeedMsg::ToggleBookmark(url) => {
                 self.toggle_bookmark_for(&url);
                 Task::none()
@@ -232,6 +269,10 @@ impl Feed {
             .push(self.header(palette))
             .push(hairline(palette))
             .push(self.controls(palette));
+
+        if let Some(caption) = self.caption {
+            content = content.push(text(caption).size(10).color(palette.muted));
+        }
 
         content = content.push(scrollable(self.list(palette)).height(Length::Fill));
 
@@ -315,6 +356,9 @@ impl Feed {
         if self.bookmarks_enabled {
             chips = chips.push(self.chip(Chip::Saved, palette));
         }
+        if !self.interests.is_empty() {
+            chips = chips.push(self.chip(Chip::ForYou, palette));
+        }
 
         row![
             chips,
@@ -331,6 +375,7 @@ impl Feed {
             (Chip::All, Filter::All) => true,
             (Chip::Source(source), Filter::Source(active)) => source == active,
             (Chip::Saved, Filter::Saved) => true,
+            (Chip::ForYou, Filter::ForYou) => true,
             _ => false,
         };
         let label = match &chip {
@@ -344,6 +389,7 @@ impl Feed {
                 }
             }
             Chip::Saved => "SAVED".to_string(),
+            Chip::ForYou => "FOR YOU".to_string(),
         };
         let next = filter_for_chip(&self.filter, &chip);
 
@@ -579,22 +625,35 @@ impl Feed {
     }
 
     fn load_page(&self) -> Task<FeedMsg> {
-        if self.filter == Filter::Saved {
-            return Task::none();
+        match self.filter {
+            Filter::Saved => Task::none(),
+            Filter::ForYou => self
+                .api
+                .personalize(
+                    items_query(
+                        &self.submitted_search,
+                        &self.filter_sources(),
+                        self.page,
+                        PAGE_LIMIT,
+                    ),
+                    &self.interests,
+                )
+                .map(FeedMsg::PersonalizeLoaded),
+            _ => self
+                .api
+                .items(items_query(
+                    &self.submitted_search,
+                    &self.filter_sources(),
+                    self.page,
+                    PAGE_LIMIT,
+                ))
+                .map(FeedMsg::ItemsLoaded),
         }
-        self.api
-            .items(items_query(
-                &self.submitted_search,
-                &self.filter_sources(),
-                self.page,
-                PAGE_LIMIT,
-            ))
-            .map(FeedMsg::ItemsLoaded)
     }
 
     fn filter_sources(&self) -> Vec<String> {
         match &self.filter {
-            Filter::All | Filter::Saved => Vec::new(),
+            Filter::All | Filter::Saved | Filter::ForYou => Vec::new(),
             Filter::Source(source) => vec![source.clone()],
         }
     }
@@ -629,6 +688,11 @@ impl Feed {
         }
     }
 
+    pub fn set_interests(&mut self, interests: Vec<String>) {
+        self.interests = interests;
+        self.persist();
+    }
+
     pub fn set_theme(&mut self, theme: ThemeKey) {
         self.theme = theme;
         self.persist();
@@ -656,7 +720,7 @@ impl Feed {
             bookmarks_enabled: self.bookmarks_enabled,
             article_preview: true,
             mermaid: true,
-            interests: Vec::new(),
+            interests: self.interests.clone(),
         };
         if let Err(error) = self.store.save(&state) {
             eprintln!("failed to save state: {error}");
@@ -774,6 +838,7 @@ pub fn filter_for_chip(current: &Filter, chip: &Chip) -> Filter {
             _ => Filter::Source(source.clone()),
         },
         Chip::Saved => Filter::Saved,
+        Chip::ForYou => Filter::ForYou,
     }
 }
 

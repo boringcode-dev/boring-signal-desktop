@@ -115,6 +115,9 @@ impl App {
             }
         };
         let stored = store.load();
+        let mut settings = SettingsView::new();
+        settings.interests = stored.interests.clone();
+        settings.interests_text = stored.interests.join(", ");
         let mut feed = Feed::new(
             api.clone(),
             store,
@@ -138,7 +141,7 @@ impl App {
             system_dark: false,
             feed,
             preview: None,
-            settings: SettingsView::new(),
+            settings,
             blur_hidden_at: None,
             window_id: None,
             tray,
@@ -197,6 +200,13 @@ impl App {
             }
             Message::Settings(SettingsMsg::SetDensity(density)) => {
                 self.feed.set_density(density);
+                return Task::none();
+            }
+            Message::Settings(SettingsMsg::SaveInterests) => {
+                let interests =
+                    crate::views::settings::parse_interests(&self.settings.interests_text);
+                self.settings.interests = interests.clone();
+                self.feed.set_interests(interests);
                 return Task::none();
             }
             Message::Settings(SettingsMsg::Quit) => return iced::exit(),
