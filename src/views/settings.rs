@@ -2,8 +2,10 @@ use iced::widget::{button, column, container, row, scrollable, text, text_input,
 use iced::{Alignment, Border, Element, Length, Padding, Task};
 
 use crate::client::ApiError;
+use crate::icons;
 use crate::opener;
 use crate::platform::{self, LoginItemStatus};
+use crate::style;
 use crate::theme::{palette, DensityKey, Palette, ThemeKey};
 
 pub const FEED_URL: &str = "https://signal.boringcode.dev";
@@ -26,6 +28,7 @@ pub enum SettingsTab {
 
 #[derive(Debug, Clone)]
 pub enum SettingsMsg {
+    Close,
     SetTab(SettingsTab),
     InterestsChanged(String),
     SaveInterests,
@@ -77,6 +80,7 @@ impl SettingsView {
 
     pub fn update(&mut self, message: SettingsMsg) -> Task<SettingsMsg> {
         match message {
+            SettingsMsg::Close => Task::none(),
             SettingsMsg::SetTab(tab) => {
                 self.tab = tab;
                 Task::none()
@@ -161,7 +165,9 @@ impl SettingsView {
                 .color(palette.text),
             Space::new().width(Length::Fill),
             text(version).size(11).color(palette.muted),
+            settings_icon_button(icons::lucide::x(), SettingsMsg::Close, palette),
         ]
+        .spacing(style::GAP_SM)
         .align_y(Alignment::Center);
 
         let tabs = row![
@@ -232,14 +238,23 @@ impl SettingsView {
                 }),
         )
         .on_press(SettingsMsg::SetTab(tab))
-        .padding([5, 8])
+        .padding([7, 9])
         .style(move |_, _| button::Style {
             background: if active {
                 Some(palette.accent_soft.into())
             } else {
                 None
             },
-            text_color: palette.muted,
+            text_color: if active {
+                palette.accent
+            } else {
+                palette.muted
+            },
+            border: Border {
+                color: iced::Color::TRANSPARENT,
+                width: 0.0,
+                radius: style::RADIUS_MD.into(),
+            },
             ..button::Style::default()
         })
         .into()
@@ -445,6 +460,36 @@ impl SettingsView {
     }
 }
 
+fn settings_icon_button(
+    glyph: iced::widget::Text<'static>,
+    message: SettingsMsg,
+    palette: Palette,
+) -> Element<'static, SettingsMsg> {
+    button(icons::icon(glyph, 14.0))
+        .on_press(message)
+        .width(Length::Fixed(28.0))
+        .height(Length::Fixed(28.0))
+        .padding([7.0, 7.0])
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: if hovered {
+                    Some(palette.accent_soft.into())
+                } else {
+                    None
+                },
+                text_color: if hovered { palette.text } else { palette.muted },
+                border: Border {
+                    color: iced::Color::TRANSPARENT,
+                    width: 0.0,
+                    radius: style::PILL.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
 pub fn theme_choices() -> [(ThemeKey, &'static str, &'static str); 7] {
     [
         (
@@ -505,7 +550,7 @@ fn theme_tile(
         border: Border {
             color: swatch.accent,
             width: 1.0,
-            radius: 4.0.into(),
+            radius: style::RADIUS_SM.into(),
         },
         ..container::Style::default()
     });
@@ -523,7 +568,7 @@ fn theme_tile(
         .align_y(Alignment::Center),
     )
     .on_press(SettingsMsg::SetTheme(key))
-    .padding(6)
+    .padding(10)
     .width(Length::FillPortion(1))
     .style(move |_, _| button::Style {
         background: Some(palette.surface.into()),

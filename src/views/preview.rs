@@ -2,11 +2,13 @@ use std::collections::HashMap;
 
 use iced::widget::image::Handle;
 use iced::widget::{button, column, container, image, row, scrollable, text};
-use iced::{Border, Element, Font, Length, Padding, Task};
+use iced::{Alignment, Border, Element, Font, Length, Padding, Task};
 use url::Url;
 
 use crate::client::{Api, ApiError, Block, BlockKind, PreviewResponse, Segment};
+use crate::icons;
 use crate::opener;
+use crate::style;
 use crate::theme::{palette, Palette, ThemeKey};
 
 #[cfg(target_os = "macos")]
@@ -126,20 +128,8 @@ impl PreviewState {
     ) -> Element<'_, PreviewMsg> {
         let palette = palette(crate::theme::resolve(theme, system_dark));
 
-        let header = row![button(text("Close").size(12))
-            .on_press(PreviewMsg::Close)
-            .padding([4, 8])
-            .style(move |_, _| button::Style {
-                background: Some(palette.surface.into()),
-                text_color: palette.accent,
-                border: Border {
-                    color: palette.border,
-                    width: 1.0,
-                    radius: 6.0.into(),
-                },
-                ..button::Style::default()
-            })]
-        .spacing(8);
+        let header = row![icon_button(icons::lucide::x(), PreviewMsg::Close, palette)]
+            .spacing(style::GAP_SM);
 
         let body: Element<'_, PreviewMsg> = match self.status {
             PreviewStatus::Loading => text("Loading…").color(palette.muted).into(),
@@ -161,15 +151,10 @@ impl PreviewState {
             }
         };
 
-        container(column![header, scrollable(body).height(Length::Fill)].spacing(10))
+        container(column![header, scrollable(body).height(Length::Fill)].spacing(style::GAP_MD))
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding(Padding {
-                top: TOP_PAD as f32,
-                right: 12.0,
-                bottom: 12.0,
-                left: 12.0,
-            })
+            .padding(style::page_padding(f32::from(TOP_PAD)))
             .style(move |_| container::Style {
                 background: Some(palette.bg.into()),
                 text_color: Some(palette.text),
@@ -184,12 +169,12 @@ impl PreviewState {
         palette: Palette,
         mermaid_enabled: bool,
     ) -> Element<'a, PreviewMsg> {
-        let mut article = column![].spacing(10);
+        let mut article = column![].spacing(style::GAP_LG);
 
         if let Some(title) = &response.title {
             article = article.push(
                 text(title)
-                    .size(20)
+                    .size(21)
                     .font(crate::theme::display_font())
                     .color(palette.text),
             );
@@ -201,44 +186,54 @@ impl PreviewState {
             response.reading_minutes,
         );
         if !byline.is_empty() {
-            article = article.push(text(byline).size(12).color(palette.muted));
+            article = article.push(
+                text(byline)
+                    .size(style::FONT_META + 0.5)
+                    .color(palette.muted),
+            );
         }
 
         if let Some(site) = response.site_name.as_deref() {
-            article = article.push(text(site).size(12).color(palette.muted));
+            article = article.push(text(site).size(style::FONT_META + 0.5).color(palette.muted));
         }
 
         if is_http(&response.url) {
             let saved = self.bookmarked;
             article = article.push(
                 row![
-                    button(text("Open in browser").size(12))
+                    button(text("Open in browser").size(12).color(palette.accent))
                         .on_press(PreviewMsg::OpenExternal(response.url.clone()))
-                        .padding([4, 8])
-                        .style(move |_, _| button::Style {
-                            background: Some(palette.surface.into()),
-                            text_color: palette.accent,
-                            border: Border {
-                                color: palette.border,
-                                width: 1.0,
-                                radius: 6.0.into(),
-                            },
-                            ..button::Style::default()
+                        .padding([6, 10])
+                        .style(move |_, status| {
+                            let hovered =
+                                matches!(status, button::Status::Hovered | button::Status::Pressed);
+                            button::Style {
+                                background: Some(
+                                    if hovered {
+                                        palette.surface_raised
+                                    } else {
+                                        palette.surface
+                                    }
+                                    .into(),
+                                ),
+                                text_color: palette.accent,
+                                border: Border {
+                                    color: palette.border,
+                                    width: 1.0,
+                                    radius: style::RADIUS_MD.into(),
+                                },
+                                ..button::Style::default()
+                            }
                         }),
-                    button(
-                        text(if saved { "Saved" } else { "Save" })
-                            .size(12)
-                            .color(if saved { palette.accent } else { palette.muted }),
-                    )
-                    .on_press(PreviewMsg::ToggleBookmark(response.url.clone()))
-                    .padding([4, 8])
-                    .style(move |_, _| button::Style {
-                        background: None,
-                        text_color: if saved { palette.accent } else { palette.muted },
-                        ..button::Style::default()
-                    }),
+                    tinted_icon_button(
+                        icons::lucide::bookmark(),
+                        PreviewMsg::ToggleBookmark(response.url.clone()),
+                        if saved { palette.accent } else { palette.muted },
+                        palette,
+                    ),
                 ]
-                .spacing(6),
+                .spacing(style::GAP_XS)
+                .align_y(Alignment::Center),
             );
         }
 
@@ -250,6 +245,67 @@ impl PreviewState {
 
         article.into()
     }
+}
+
+fn icon_button<'a>(
+    glyph: iced::widget::Text<'a>,
+    message: PreviewMsg,
+    palette: Palette,
+) -> Element<'a, PreviewMsg> {
+    button(icons::icon(glyph, 15.0))
+        .on_press(message)
+        .width(Length::Fixed(style::CONTROL_H))
+        .height(Length::Fixed(style::CONTROL_H))
+        .padding([10.0, 10.0])
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: if hovered {
+                    Some(palette.accent_soft.into())
+                } else {
+                    None
+                },
+                text_color: if hovered { palette.text } else { palette.muted },
+                border: Border {
+                    color: iced::Color::TRANSPARENT,
+                    width: 0.0,
+                    radius: style::PILL.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
+fn tinted_icon_button<'a>(
+    glyph: iced::widget::Text<'a>,
+    message: PreviewMsg,
+    tint: iced::Color,
+    palette: Palette,
+) -> Element<'a, PreviewMsg> {
+    button(icons::icon_colored(glyph, 15.0, tint))
+        .on_press(message)
+        .width(Length::Fixed(style::CONTROL_H))
+        .height(Length::Fixed(style::CONTROL_H))
+        .padding([10.0, 10.0])
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: if hovered {
+                    Some(palette.accent_soft.into())
+                } else {
+                    None
+                },
+                text_color: tint,
+                border: Border {
+                    color: iced::Color::TRANSPARENT,
+                    width: 0.0,
+                    radius: style::PILL.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
 }
 
 pub fn is_mermaid(block: &Block) -> bool {
@@ -310,7 +366,9 @@ pub fn segment_elements<'a>(segments: &'a [Segment], palette: Palette) -> Elemen
     let mut content = row![].spacing(0);
 
     for segment in segments {
-        let mut span = text(&segment.text).color(palette.text);
+        let mut span = text(&segment.text)
+            .size(style::FONT_BODY)
+            .color(palette.text);
         if segment.code == Some(true) {
             span = span.font(Font::MONOSPACE).color(palette.accent);
         } else if segment.strong == Some(true) {
@@ -359,26 +417,26 @@ pub fn block_element<'a>(
     let element: Element<'a, PreviewMsg> = match block.kind {
         BlockKind::Unknown => return None,
         BlockKind::Heading => text(block.text.as_deref().unwrap_or(""))
-            .size(17)
+            .size(style::FONT_HEADING)
             .font(crate::theme::display_font())
             .color(palette.text)
             .into(),
         BlockKind::Paragraph => rich.unwrap_or_else(|| {
             text(block.text.as_deref().unwrap_or(""))
-                .size(14)
+                .size(style::FONT_BODY)
                 .color(palette.text)
                 .into()
         }),
         BlockKind::List => rich.unwrap_or_else(|| {
             text(block.text.as_deref().unwrap_or(""))
-                .size(14)
+                .size(style::FONT_BODY)
                 .color(palette.text)
                 .into()
         }),
         BlockKind::Quote => {
             let body: Element<'a, PreviewMsg> = rich.unwrap_or_else(|| {
                 text(block.text.as_deref().unwrap_or(""))
-                    .size(14)
+                    .size(style::FONT_BODY)
                     .color(palette.muted)
                     .into()
             });
@@ -391,7 +449,7 @@ pub fn block_element<'a>(
                 })
                 .style(move |_| container::Style {
                     border: Border {
-                        color: palette.border,
+                        color: palette.border_strong,
                         width: 2.0,
                         radius: 0.0.into(),
                     },
@@ -441,7 +499,7 @@ pub fn block_element<'a>(
             border: Border {
                 color: palette.border,
                 width: 1.0,
-                radius: 6.0.into(),
+                radius: style::RADIUS_LG.into(),
             },
             ..container::Style::default()
         })

@@ -5,9 +5,11 @@ use url::Url;
 use crate::client::{
     personalization_caption, Api, ApiError, Item, ItemsQuery, ItemsResponse, PersonalizeResponse,
 };
+use crate::icons;
 use crate::navigation::{classify_navigation, Navigation};
 use crate::opener;
 use crate::store::{Bookmark, Store, StoredState};
+use crate::style;
 use crate::theme::{display_font, palette, DensityKey, Palette, ThemeKey};
 
 pub const PAGE_LIMIT: u16 = 12;
@@ -293,40 +295,53 @@ impl Feed {
         let palette = palette(crate::theme::resolve(self.theme, self.system_dark));
 
         let mut content = column![]
-            .spacing(8)
+            .spacing(style::GAP_MD)
             .push(self.header(palette))
-            .push(hairline(palette))
+            .push(style::hairline(palette))
             .push(self.controls(palette));
 
         if let Some(caption) = self.caption {
-            content = content.push(text(caption).size(10).color(palette.muted));
+            content = content.push(text(caption).size(10.5).color(palette.muted));
         }
 
         content = content.push(scrollable(self.list(palette)).height(Length::Fill));
 
         if self.has_next {
             content = content.push(
-                button(text("View more").size(13).font(display_font()))
-                    .on_press(FeedMsg::ViewMore)
-                    .width(Length::Fill)
-                    .padding(8)
-                    .style(move |_, _| button::Style {
-                        background: None,
+                button(
+                    container(text("View more").size(13).color(palette.accent))
+                        .width(Length::Fill)
+                        .center_x(Length::Fill),
+                )
+                .on_press(FeedMsg::ViewMore)
+                .width(Length::Fill)
+                .height(Length::Fixed(style::CONTROL_H))
+                .padding([9.0, 0.0])
+                .style(move |_, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: if hovered {
+                            Some(palette.accent_soft.into())
+                        } else {
+                            None
+                        },
                         text_color: palette.accent,
+                        border: Border {
+                            color: palette.border,
+                            width: 1.0,
+                            radius: style::RADIUS_MD.into(),
+                        },
                         ..button::Style::default()
-                    }),
+                    }
+                }),
             );
         }
 
         container(content)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding(Padding {
-                top: f32::from(TOP_PAD),
-                right: 12.0,
-                bottom: 12.0,
-                left: 12.0,
-            })
+            .padding(style::page_padding(f32::from(TOP_PAD)))
             .style(move |_| container::Style {
                 background: Some(palette.bg.into()),
                 text_color: Some(palette.text),
@@ -340,43 +355,60 @@ impl Feed {
             row![
                 text("signal")
                     .font(display_font())
-                    .size(23)
+                    .size(26)
                     .color(palette.text),
                 text(".")
                     .font(display_font())
-                    .size(23)
+                    .size(26)
                     .color(palette.accent),
             ],
             Space::new().width(Length::Fill),
-            small_button("↻", FeedMsg::Refresh, palette),
-            small_button("⚙", FeedMsg::OpenSettings, palette),
+            icon_button(icons::lucide::refresh_cw(), FeedMsg::Refresh, palette),
+            icon_button(icons::lucide::settings(), FeedMsg::OpenSettings, palette),
         ]
-        .spacing(4)
+        .spacing(style::GAP_SM)
         .align_y(Alignment::Center)
         .into()
     }
 
     fn controls(&self, palette: Palette) -> Element<'_, FeedMsg> {
         if self.search_open {
-            let mut field = row![
-                text_input("Search title, summary, author, host", &self.search)
-                    .on_input(FeedMsg::SearchChanged)
-                    .on_submit(FeedMsg::SearchSubmitted)
-                    .padding(8)
-                    .width(Length::Fill)
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center);
+            let field = text_input("Search title, summary, author, host", &self.search)
+                .on_input(FeedMsg::SearchChanged)
+                .on_submit(FeedMsg::SearchSubmitted)
+                .size(15)
+                .padding(Padding {
+                    top: 0.0,
+                    right: 4.0,
+                    bottom: 2.0,
+                    left: 4.0,
+                })
+                .style(underline_input_style(palette))
+                .width(Length::Fill);
+
+            let mut search_row = row![field]
+                .spacing(style::GAP_XS)
+                .align_y(Alignment::Center)
+                .height(Length::Fixed(style::CONTROL_H));
 
             if !self.search.is_empty() {
-                field = field.push(small_button("Clear", FeedMsg::ClearSearch, palette));
+                search_row = search_row.push(
+                    button(text("Clear").size(10.5).color(palette.muted))
+                        .on_press(FeedMsg::ClearSearch)
+                        .padding([3, 6])
+                        .style(icon_button_style(palette)),
+                );
             }
-            field = field.push(small_button("Done", FeedMsg::ToggleSearch, palette));
+            search_row = search_row.push(icon_button(
+                icons::lucide::x(),
+                FeedMsg::ToggleSearch,
+                palette,
+            ));
 
-            return field.into();
+            return container(column![search_row, style::hairline(palette)].spacing(1)).into();
         }
 
-        let mut chips = row![].spacing(4).align_y(Alignment::Center);
+        let mut chips = row![].spacing(style::GAP_XS).align_y(Alignment::Center);
         chips = chips.push(self.chip(Chip::All, palette));
         for source in &self.sources {
             if self.enabled_sources.is_empty() || self.enabled_sources.contains(source) {
@@ -393,9 +425,9 @@ impl Feed {
         row![
             chips,
             Space::new().width(Length::Fill),
-            small_button("Search", FeedMsg::ToggleSearch, palette),
+            icon_button(icons::lucide::search(), FeedMsg::ToggleSearch, palette),
         ]
-        .spacing(4)
+        .spacing(style::GAP_SM)
         .align_y(Alignment::Center)
         .into()
     }
@@ -408,43 +440,60 @@ impl Feed {
             (Chip::ForYou, Filter::ForYou) => true,
             _ => false,
         };
-        let label = match &chip {
-            Chip::All => "ALL".to_string(),
-            Chip::Source(source) => {
-                let mark = source_mark(source);
-                if mark.is_empty() {
-                    source.to_uppercase()
-                } else {
-                    mark
-                }
-            }
-            Chip::Saved => "SAVED".to_string(),
-            Chip::ForYou => "FOR YOU".to_string(),
-        };
         let next = filter_for_chip(&self.filter, &chip);
 
-        button(
-            text(label)
-                .size(10)
-                .font(iced::Font::MONOSPACE)
-                .color(if active {
+        let (source_icon, label): (Option<Element<'_, FeedMsg>>, String) = match &chip {
+            Chip::All => (None, "ALL".to_string()),
+            Chip::Saved => (None, "SAVED".to_string()),
+            Chip::ForYou => (None, "FOR YOU".to_string()),
+            Chip::Source(source) => match icons::source_icon::<FeedMsg>(source, palette) {
+                Some(icon) => (Some(icon), String::new()),
+                None => (None, source.to_uppercase()),
+            },
+        };
+
+        let mut content = row![].spacing(5).align_y(Alignment::Center);
+        if let Some(icon) = source_icon {
+            content = content.push(icon);
+        }
+        let icon_only = label.is_empty();
+        if !icon_only {
+            content = content.push(text(label).size(11.5).font(iced::Font::MONOSPACE).color(
+                if active {
                     palette.accent
                 } else {
                     palette.muted
-                }),
-        )
-        .on_press(FeedMsg::SetFilter(next))
-        .padding([5, 7])
-        .style(move |_, _| button::Style {
-            background: if active {
-                Some(palette.accent_soft.into())
-            } else {
-                None
-            },
-            text_color: palette.muted,
-            ..button::Style::default()
-        })
-        .into()
+                },
+            ));
+        }
+
+        let mut chip_button = button(content)
+            .on_press(FeedMsg::SetFilter(next))
+            .height(Length::Fixed(style::CONTROL_H))
+            .style(move |_, _| button::Style {
+                background: if active {
+                    Some(palette.accent_soft.into())
+                } else {
+                    None
+                },
+                text_color: palette.muted,
+                border: Border {
+                    color: palette.accent_soft,
+                    width: 0.0,
+                    radius: style::RADIUS_MD.into(),
+                },
+                ..button::Style::default()
+            });
+
+        chip_button = if icon_only {
+            chip_button
+                .width(Length::Fixed(style::CONTROL_H))
+                .padding([10.5, 10.5])
+        } else {
+            chip_button.padding([10.0, 10.0])
+        };
+
+        chip_button.into()
     }
 
     fn list(&self, palette: Palette) -> Element<'_, FeedMsg> {
@@ -456,28 +505,43 @@ impl Feed {
             FeedStatus::Loading if self.items.is_empty() => self.skeletons(palette),
             FeedStatus::Error => column![
                 text(self.error.as_deref().unwrap_or("Couldn't load the feed."))
-                    .size(12)
+                    .size(13)
                     .color(palette.muted),
-                button(text("Retry").size(12))
+                button(text("Retry").size(12).color(palette.accent))
                     .on_press(FeedMsg::Refresh)
-                    .padding(8)
-                    .style(move |_, _| button::Style {
-                        background: Some(palette.surface.into()),
-                        text_color: palette.accent,
-                        border: card_border(palette),
-                        ..button::Style::default()
+                    .padding([6, 12])
+                    .style(move |_, status| {
+                        let hovered =
+                            matches!(status, button::Status::Hovered | button::Status::Pressed);
+                        button::Style {
+                            background: Some(
+                                if hovered {
+                                    palette.surface_raised
+                                } else {
+                                    palette.surface
+                                }
+                                .into(),
+                            ),
+                            text_color: palette.accent,
+                            border: Border {
+                                color: palette.border,
+                                width: 1.0,
+                                radius: style::RADIUS_MD.into(),
+                            },
+                            ..button::Style::default()
+                        }
                     }),
             ]
-            .spacing(8)
+            .spacing(style::GAP_MD)
             .into(),
             _ if self.items.is_empty() => {
-                text("Nothing here.").size(12).color(palette.muted).into()
+                text("Nothing here.").size(13).color(palette.muted).into()
             }
             _ => {
                 let mut cards = column![].spacing(0);
                 for (index, item) in self.items.iter().enumerate() {
                     if index > 0 {
-                        cards = cards.push(hairline(palette));
+                        cards = cards.push(style::hairline(palette));
                     }
                     cards = cards.push(self.card(item, palette));
                 }
@@ -488,62 +552,75 @@ impl Feed {
 
     fn card<'a>(&'a self, item: &'a Item, palette: Palette) -> Element<'a, FeedMsg> {
         let vertical = match self.density {
-            DensityKey::Comfortable => 13.0,
+            DensityKey::Comfortable => style::CARD_PAD_TOP,
             DensityKey::Compact => 8.0,
         };
         let visited = is_visited(&self.visited, &item.url);
 
         let title = row![
             text(format!("{}.", item.index))
-                .size(10)
+                .size(10.9)
                 .font(iced::Font::MONOSPACE)
                 .color(palette.accent)
-                .width(Length::Fixed(24.0)),
+                .width(Length::Fixed(style::INDEX_COL)),
             text(&item.title)
-                .size(16)
+                .size(style::FONT_TITLE)
                 .font(display_font())
                 .color(if visited { palette.muted } else { palette.text }),
-        ]
-        .spacing(0);
+        ];
 
-        let mut host_row = row![
-            mark_tile(&item.source, palette),
-            text(&item.host).size(11).color(palette.muted),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
-
+        let mut host_row = row![].spacing(5.0).align_y(Alignment::Center);
+        if let Some(icon) = icons::source_icon::<FeedMsg>(&item.source, palette) {
+            host_row = host_row.push(icon);
+        }
+        host_row = host_row.push(
+            text(&item.host)
+                .size(style::FONT_MONO)
+                .font(iced::Font::MONOSPACE)
+                .color(palette.muted),
+        );
         host_row = host_row.push(Space::new().width(Length::Fill));
         host_row = host_row.push(self.bookmark_button(&item.url, palette));
-
         if let Some(comments) = &item.comments_url {
             host_row = host_row.push(
-                button(text("comments").size(10).color(palette.accent))
-                    .on_press(FeedMsg::OpenExternal(comments.clone()))
-                    .padding([0, 2])
-                    .style(move |_, _| button::Style {
-                        background: None,
-                        text_color: palette.accent,
-                        ..button::Style::default()
-                    }),
+                button(icons::icon_colored(
+                    icons::lucide::message_square(),
+                    13.0,
+                    palette.muted,
+                ))
+                .on_press(FeedMsg::OpenExternal(comments.clone()))
+                .padding(3)
+                .style(icon_button_style(palette)),
             );
         }
+
+        let aligned = Padding {
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+            left: style::INDEX_COL,
+        };
 
         button(
             column![
                 title,
-                host_row,
-                text(&item.brief).size(11).color(palette.muted),
+                container(host_row).padding(aligned),
+                container(
+                    text(&item.brief)
+                        .size(style::FONT_BRIEF)
+                        .color(palette.muted)
+                )
+                .padding(aligned),
             ]
-            .spacing(5),
+            .spacing(style::CARD_GAP),
         )
         .on_press(FeedMsg::OpenPreview(item.url.clone()))
         .width(Length::Fill)
         .padding(Padding {
             top: vertical,
-            right: 12.0,
+            right: style::CARD_PAD_SIDE + 7.0,
             bottom: vertical,
-            left: 4.0,
+            left: style::CARD_PAD_SIDE,
         })
         .style(move |_, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -563,7 +640,7 @@ impl Feed {
     fn saved_list(&self, palette: Palette) -> Element<'_, FeedMsg> {
         if self.bookmarks.is_empty() {
             return text(empty_saved_copy())
-                .size(12)
+                .size(13)
                 .color(palette.muted)
                 .into();
         }
@@ -571,7 +648,7 @@ impl Feed {
         let mut cards = column![].spacing(0);
         for (index, bookmark) in self.bookmarks.iter().enumerate() {
             if index > 0 {
-                cards = cards.push(hairline(palette));
+                cards = cards.push(style::hairline(palette));
             }
             cards = cards.push(self.bookmark_card(bookmark, palette));
         }
@@ -584,62 +661,76 @@ impl Feed {
         palette: Palette,
     ) -> Element<'a, FeedMsg> {
         let vertical = match self.density {
-            DensityKey::Comfortable => 13.0,
+            DensityKey::Comfortable => style::CARD_PAD_TOP,
             DensityKey::Compact => 8.0,
         };
 
-        let title = text(&bookmark.title)
-            .size(16)
-            .font(display_font())
-            .color(palette.text);
+        let mut host_row = row![].spacing(5.0).align_y(Alignment::Center);
+        if let Some(icon) = icons::source_icon::<FeedMsg>(&bookmark.source, palette) {
+            host_row = host_row.push(icon);
+        }
+        host_row = host_row.push(
+            text(&bookmark.host)
+                .size(style::FONT_MONO)
+                .font(iced::Font::MONOSPACE)
+                .color(palette.muted),
+        );
+        host_row = host_row.push(Space::new().width(Length::Fill));
+        host_row = host_row.push(self.bookmark_button(&bookmark.url, palette));
 
-        let host_row = row![
-            mark_tile(&bookmark.source, palette),
-            text(&bookmark.host).size(11).color(palette.muted),
-            Space::new().width(Length::Fill),
-            self.bookmark_button(&bookmark.url, palette),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
+        let aligned = Padding {
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+            left: style::INDEX_COL,
+        };
 
-        button(column![title, host_row].spacing(5))
-            .on_press(FeedMsg::OpenPreview(bookmark.url.clone()))
-            .width(Length::Fill)
-            .padding(Padding {
-                top: vertical,
-                right: 12.0,
-                bottom: vertical,
-                left: 4.0,
-            })
-            .style(move |_, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                button::Style {
-                    background: if hovered {
-                        Some(palette.accent_soft.into())
-                    } else {
-                        None
-                    },
-                    text_color: palette.text,
-                    ..button::Style::default()
-                }
-            })
-            .into()
+        button(
+            column![
+                row![
+                    Space::new().width(Length::Fixed(style::INDEX_COL)),
+                    text(&bookmark.title)
+                        .size(style::FONT_TITLE)
+                        .font(display_font())
+                        .color(palette.text),
+                ],
+                container(host_row).padding(aligned),
+            ]
+            .spacing(style::CARD_GAP),
+        )
+        .on_press(FeedMsg::OpenPreview(bookmark.url.clone()))
+        .width(Length::Fill)
+        .padding(Padding {
+            top: vertical,
+            right: style::CARD_PAD_SIDE + 7.0,
+            bottom: vertical,
+            left: style::CARD_PAD_SIDE,
+        })
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: if hovered {
+                    Some(palette.accent_soft.into())
+                } else {
+                    None
+                },
+                text_color: palette.text,
+                ..button::Style::default()
+            }
+        })
+        .into()
     }
 
-    fn bookmark_button(&self, url: &str, palette: Palette) -> Element<'static, FeedMsg> {
+    fn bookmark_button<'a>(&self, url: &str, palette: Palette) -> Element<'a, FeedMsg> {
         let saved = self.is_bookmarked(url);
-        button(
-            text(if saved { "Saved" } else { "Save" })
-                .size(10)
-                .color(if saved { palette.accent } else { palette.muted }),
-        )
+        button(icons::icon_colored(
+            icons::lucide::bookmark(),
+            13.0,
+            if saved { palette.accent } else { palette.muted },
+        ))
         .on_press(FeedMsg::ToggleBookmark(url.to_string()))
-        .padding([0, 2])
-        .style(move |_, _| button::Style {
-            background: None,
-            text_color: if saved { palette.accent } else { palette.muted },
-            ..button::Style::default()
-        })
+        .padding(3)
+        .style(icon_button_style(palette))
         .into()
     }
 
@@ -647,7 +738,7 @@ impl Feed {
         let mut rows = column![].spacing(0);
         for index in 0..SKELETON_ROWS {
             if index > 0 {
-                rows = rows.push(hairline(palette));
+                rows = rows.push(style::hairline(palette));
             }
             rows = rows.push(skeleton_row(palette));
         }
@@ -783,14 +874,16 @@ impl Feed {
     }
 }
 
-fn small_button(
-    label: &'static str,
+fn icon_button<'a>(
+    glyph: iced::widget::Text<'a>,
     message: FeedMsg,
     palette: Palette,
-) -> Element<'static, FeedMsg> {
-    button(text(label).size(12).color(palette.muted))
+) -> Element<'a, FeedMsg> {
+    button(icons::icon(glyph, 16.0))
         .on_press(message)
-        .padding([4, 7])
+        .width(Length::Fixed(style::CONTROL_H))
+        .height(Length::Fixed(style::CONTROL_H))
+        .padding([9.5, 9.5])
         .style(move |_, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
@@ -800,48 +893,59 @@ fn small_button(
                     None
                 },
                 text_color: if hovered { palette.text } else { palette.muted },
+                border: Border {
+                    color: iced::Color::TRANSPARENT,
+                    width: 0.0,
+                    radius: style::PILL.into(),
+                },
                 ..button::Style::default()
             }
         })
         .into()
 }
 
-fn hairline(palette: Palette) -> Element<'static, FeedMsg> {
-    container(Space::new().height(Length::Fixed(1.0)))
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(palette.border.into()),
-            ..container::Style::default()
-        })
-        .into()
+fn icon_button_style(
+    palette: Palette,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style + 'static {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: if hovered {
+                Some(palette.accent_soft.into())
+            } else {
+                None
+            },
+            text_color: if hovered { palette.text } else { palette.muted },
+            border: Border {
+                color: iced::Color::TRANSPARENT,
+                width: 0.0,
+                radius: style::RADIUS_SM.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+fn underline_input_style(
+    palette: Palette,
+) -> impl Fn(&iced::Theme, iced::widget::text_input::Status) -> iced::widget::text_input::Style + 'static
+{
+    move |_, _| iced::widget::text_input::Style {
+        background: iced::Background::Color(iced::Color::TRANSPARENT),
+        border: Border {
+            color: iced::Color::TRANSPARENT,
+            width: 0.0,
+            radius: 0.0.into(),
+        },
+        icon: palette.muted,
+        placeholder: palette.muted,
+        value: palette.text,
+        selection: palette.accent_soft,
+    }
 }
 
 pub fn is_visited(visited: &[String], url: &str) -> bool {
     visited.iter().any(|value| value == url)
-}
-
-fn mark_tile(source: &str, palette: Palette) -> Element<'static, FeedMsg> {
-    let mark = source_mark(source);
-    if mark.is_empty() {
-        return Space::new().into();
-    }
-    container(
-        text(mark)
-            .size(8)
-            .font(iced::Font::MONOSPACE)
-            .color(palette.accent),
-    )
-    .padding([1, 3])
-    .style(move |_| container::Style {
-        background: Some(palette.accent_soft.into()),
-        border: Border {
-            color: palette.accent_soft,
-            width: 0.0,
-            radius: 3.0.into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
 }
 
 fn skeleton_row(palette: Palette) -> Element<'static, FeedMsg> {
@@ -865,24 +969,22 @@ fn skeleton_row(palette: Palette) -> Element<'static, FeedMsg> {
             bar(Length::Fill, 9.0),
             bar(Length::Fixed(110.0), 8.0),
         ]
-        .spacing(8),
+        .spacing(style::CARD_GAP)
+        .padding(Padding {
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+            left: style::INDEX_COL,
+        }),
     )
     .padding(Padding {
-        top: 13.0,
-        right: 12.0,
-        bottom: 13.0,
-        left: 4.0,
+        top: style::CARD_PAD_TOP,
+        right: style::CARD_PAD_SIDE + 7.0,
+        bottom: style::CARD_PAD_BOTTOM,
+        left: style::CARD_PAD_SIDE,
     })
     .width(Length::Fill)
     .into()
-}
-
-fn card_border(palette: Palette) -> Border {
-    Border {
-        color: palette.border,
-        width: 1.0,
-        radius: 8.0.into(),
-    }
 }
 
 pub fn filter_for_chip(current: &Filter, chip: &Chip) -> Filter {
@@ -970,15 +1072,6 @@ pub fn toggle_bookmark(bookmarks: &mut Vec<Bookmark>, item: &Item) -> bool {
 
 pub fn empty_saved_copy() -> &'static str {
     "No saved articles yet. Tap the bookmark icon on any card to save it for later."
-}
-
-pub fn source_mark(source: &str) -> String {
-    match source {
-        "hackernews" => "HN".to_string(),
-        "github" => "GH".to_string(),
-        "huggingface" => "HF".to_string(),
-        other => other.chars().take(2).collect::<String>().to_uppercase(),
-    }
 }
 
 pub fn response_matches(response: &ItemsResponse, search: &str, sources: &[String]) -> bool {
@@ -1205,14 +1298,6 @@ mod tests {
             filter_for_chip(&Filter::Source("github".to_string()), &Chip::All),
             Filter::All
         );
-    }
-
-    #[test]
-    fn source_marks_cover_known_sources_and_fall_back() {
-        assert_eq!(source_mark("hackernews"), "HN");
-        assert_eq!(source_mark("github"), "GH");
-        assert_eq!(source_mark("huggingface"), "HF");
-        assert_eq!(source_mark("lobsters"), "LO");
     }
 
     #[test]

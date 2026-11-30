@@ -200,6 +200,11 @@ impl App {
                 }
                 return Task::none();
             }
+            Message::Settings(SettingsMsg::Close) => {
+                self.window.visible = false;
+                self.freshness.mark_hidden();
+                return self.apply(WindowAction::Hide);
+            }
             Message::Settings(SettingsMsg::Quit) => return iced::exit(),
             Message::Settings(settings_message) => {
                 let internal = self

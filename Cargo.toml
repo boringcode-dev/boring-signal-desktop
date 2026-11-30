@@ -9,7 +9,8 @@ name = "boring-signal"
 path = "src/main.rs"
 
 [dependencies]
-iced = { version = "0.14.0", features = ["tokio", "image"] }
+iced = { version = "0.14.0", features = ["tokio", "image", "svg"] }
+iced_fonts = { version = "0.3.0", features = ["lucide"] }
 iced_winit = "0.14.1"
 winit = "0.30.13"
 tray-icon = "0.27.0"

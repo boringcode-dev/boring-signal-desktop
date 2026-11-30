@@ -2,6 +2,7 @@ mod app;
 #[cfg(target_os = "macos")]
 mod chrome;
 mod client;
+mod icons;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -14,6 +15,7 @@ mod position;
 mod single_instance;
 mod state;
 mod store;
+mod style;
 mod theme;
 mod tray;
 mod views;
@@ -85,6 +87,7 @@ fn window_settings() -> window::Settings {
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title(|_: &App| String::from("signal."))
+        .font(iced_fonts::LUCIDE_FONT_BYTES)
         .theme(|app: &App| {
             let resolved = theme::resolve(app.feed.theme, app.system_dark);
             if resolved.is_dark() {
