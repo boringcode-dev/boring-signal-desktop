@@ -6,6 +6,7 @@ pub struct LoginItemStatus {
     pub needs_approval: bool,
 }
 
+#[allow(dead_code)]
 #[derive(Debug)]
 pub enum LoginItemError {
     Unsupported,

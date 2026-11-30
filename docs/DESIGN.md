@@ -1,319 +1,218 @@
-# signal. desktop — Design
+# signal. desktop — design (native)
 
-Status: draft for approval
-Date: 2026-11-28
+Status: implemented in v0.4.0
+Date: 2026-11-30
 Author: Eddie + Claude
 
 ## Intent
 
-A personal menu-bar app for `signal.` (https://signal.boringcode.dev). Clicking the
-menu-bar icon opens a popover with the current feed, visually identical to the web
-app. It should feel like an instant glance at the feed from the menu bar, without a
-browser tab.
+Replace the WebView-based architecture of the current app with a desktop-native
+implementation: the menu-bar popover renders the feed itself with native widgets —
+no embedded browser anywhere — while consuming the existing `signal.` JSON API.
+The product shape stays the same: menu-bar icon, popover under the icon, instant
+glance at the feed, external links in the default browser, settings popover, login
+item, single instance.
 
-Tauri v2 is the chosen platform because the desktop app should be able to grow to
-Windows and Linux later without a second UI implementation.
+This proposal deliberately reverses two v1 decisions. Reimplementing the feed UI
+natively was a v1 non-goal, and copying card styling into this repo was an
+anti-goal ("guarantees visual drift"). The analysis below explains why both are
+now acceptable, and what the webview was actually buying us.
 
-## Why Tauri
+## Current state
 
-- Uses the OS WebView (WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux),
-  so a v1 app ships around 5 MB instead of Electron's ~200 MB.
-- Cross-platform tray, window, and packaging support.
-- Rust backend is available later for native affordances (notifications, global
-  shortcuts, offline cache) if the app outgrows the web view.
-- The web app's own UI can be reused as-is, so there is no second styling surface
-  to keep in sync.
+The shipped app (v0.3.0) is a Tauri v2 shell. The feed window loads the live site
+(https://signal.boringcode.dev) in a WKWebView; there is no local feed code. Tauri
+supplies everything around the webview:
 
-## Goals
+- Tray icon + left/right click events
+- Popover window: transparent, borderless, always-on-top, positioned under the
+  tray icon (tauri-plugin-positioner, `TrayBottomCenter`), clamped to the monitor
+- Hide-on-blur, app activation before show (`ActivationPolicy::Accessory`),
+  `CAShapeLayer` rounded mask with pointer (macOS only)
+- Single-instance guard (tauri-plugin-single-instance)
+- External URL opening (tauri-plugin-opener), login item (`SMAppService` +
+  migration of the 0.1.x LaunchAgent)
+- Capability model: only the local `settings` window has IPC
+- Feed freshness: hidden > 10 min ⇒ reload the SSR page; hidden ≤ 10 min ⇒ show
+  as-is (in-page state preserved)
 
-- Menu-bar-only app: no Dock icon, no app switcher entry.
-- Left-click the tray icon toggles a popover anchored under the icon.
-- The popover shows the real `signal.` UI: same cards, themes, filters, search,
-  article preview, and saved items, because it loads the actual site.
-- Clicking an external link (a card title, comments, GitHub link, etc.) opens the
-  default browser, not the app window.
-- Closing (clicking outside or pressing the tray icon again) is instant. Quick
-  toggles preserve in-page state such as an open preview or a theme selection;
-  reopening after a long gap reloads the feed (see Feed freshness). Escape-to-close
-  is deferred (see Navigation policy).
-- Persist web-app state (theme, settings, bookmarks, visited links) across launches
-  through the WebView's own data store.
-- Build and run on a machine with only Apple Command Line Tools (no full Xcode).
-- Keep macOS-specific code isolated so Windows/Linux work can land later without
-  rework.
+Non-UI logic is already clean, portable Rust: `navigation.rs` (pure URL
+classification + unit tests), `state.rs` (freshness state + tests), the settings
+command gating, and the `SMAppService` code.
 
-## Non-goals (v1)
+## The web app's API surface (research findings)
 
-- Reimplementing the feed UI natively (cards, filters, search, preview).
-- Offline reading, notifications, badge counts, or global hotkeys.
-- Shipping Windows/Linux builds (the code must not block them; packaging is later).
-- App Store distribution, notarization, auto-update, or release automation.
-- Any change to the web app repository, its API, or its CORS policy.
-- Server-side API work of any kind.
+The `signal.` web app is a Cloudflare Worker serving an SSR page, but the JSON
+API already returns everything the popover displays — fully composed, so a
+native client renders text, not logic:
 
-## Anti-goals
+| Endpoint | What it returns |
+| --- | --- |
+| `GET /api/items?source=&sources=&q=&limit=&offset=` | `{generated_at, source, sources, query, offset, limit, has_next, items[]}`. Each item: `{source, index, title, url, comments_url, brief, brief_prefix, brief_suffix, brief_date_iso, brief_date_kind, host}`. `limit` default 12, max 100. Edge-cached. |
+| `GET /api/preview?url=…` | `{url, title, site_name, byline, published_at, reading_minutes, blocks[]}`. The worker validates the URL against known items (anti-open-proxy) and rate-limits per IP; errors carry a `reason` (`invalid_url`, `rate_limited`, `timeout`, `unexpected`, `no_content`). |
+| `POST /api/personalize` | Body `{interests, source, sources, limit, offset}` → `{generated_at, personalization: "llm"\|"similarity"\|"none", has_next, items[]}`. Rate-limited. Used by the web UI today. |
+| `GET /healthz` | `{status, total_items, sources: [{source, last_attempt_at, last_success_at, last_error, item_count}]}` |
+| `GET /api/version` | App version string |
 
-- Copying `style.css` or card markup into this repo. That guarantees visual drift.
-- Bundling a browser engine.
-- Exposing Tauri IPC to the remote page, or enabling remote-domain IPC access.
-- Making the desktop repo depend on files in `../boring-signal` at build time.
-- Adding a frontend framework for v1. The window loads a URL; there is no local UI
-  to build.
+Preview blocks are a closed, five-kind inventory (from `core/preview.ts`):
+`heading | paragraph | list | quote` as plain text or rich segments
+(`{text, href?, strong?, em?, code?}`), `code` (text + language hint),
+`image` (src/alt/caption/dimensions), `table` (header + string rows).
+Bounded per-article (max 40k chars, max blocks, max images).
+
+Two facts that make a native client viable with **zero web-app changes**:
+
+1. **CORS is irrelevant.** The worker sets no CORS headers because it assumes a
+   same-origin browser client. Native HTTP clients (reqwest, NSURLSession) are
+   not subject to CORS at all.
+2. **Cards arrive pre-composed.** Briefs, count formatting, date labels, and host
+   labels are composed server-side (`buildCards` in `core/service.ts`). The
+   client's job is layout and typography, which bounds the visual-drift risk.
+
+Also relevant: client-facing responses are `private, no-store`; the worker does
+its own edge caching keyed on data freshness, so a native client that refetches
+on show is cheap (the same request the SSR page would make) and should follow the
+app's own staleness rule rather than the web app's.
 
 ## Approaches considered
 
-| Approach | Outcome |
+| Approach | Trade-offs | Outcome |
+| --- | --- | --- |
+| **SwiftUI menu-bar app** (`NSStatusItem` + nonactivating `NSPanel`, or `MenuBarExtra`) | Best macOS integration: system-managed tray positioning, dismissal, appearance, masking, `SMAppService`. `MenuBarExtra` alone is not enough: `.searchable()` is unsupported there and keyboard focus is unreliable even with `.menuBarExtraStyle(.window)` — a search-first popover needs `NSStatusItem` + `NSPanel` with `canBecomeKey` + `makeKeyAndOrderFront`. macOS-only: drops the cross-platform story that justified Tauri in v1, and the Rust shell is retired. Least code overall for a macOS-only product. | Rejected for now — macOS-only; documented as the fallback if cross-platform stops mattering |
+| **iced 0.14 + `tray-icon` crate + winit** | Single-language Rust codebase, cross-platform (winit), ~5–11 MB binaries. Reuses existing Rust almost verbatim: `navigation.rs`, `state.rs`, `SMAppService` login-item code, the `CAShapeLayer` mask pattern (applied to the winit `NSView` via `raw-window-handle`), URL-policy tests. Iced has **no tray icon in core** (confirmed against the 0.14 changelog) — the `tray-icon` crate (from the Tauri team, winit-compatible) fills it, and window positioning/hide-on-blur/single-instance are hand-rolled. `cosmic-text` + the styling API are well suited to a text-dense card list. | **Chosen** |
+| **egui** | Immediate-mode Rust GUI, fastest to prototype, but weaker layout/styling control for a polished card feed; same missing-tray gap. | Rejected: worse fit |
+| **Slint** | Declarative DSL with good styling, but GPLv3-or-paid commercial licensing and ~21 MB binaries. | Rejected: licensing + weight |
+| **Tauri v2 + local frontend calling `/api/items`** (v1's deferred option) | Still embeds a webview, so it fails the explicit "native instead of webview" requirement. | Rejected on the requirement |
+| Qt / GTK Rust bindings | Heavyweight dependencies, LGPL/Qt licensing, poor fit for a 420×650 popover. | Rejected |
+
+**Decision (2026-11-30): iced.** Cross-platform remains the requirement, as it
+was for Tauri in v1, and iced keeps the codebase in one language with the
+existing Rust modules reusable. SwiftUI stays on record as the macOS-only
+fallback: nothing below depends on iced's widget layer in a way SwiftUI
+couldn't reproduce if the app ever becomes macOS-only.
+
+## Architecture (iced)
+
+```
+Tray icon (tray-icon crate) ──left click──▶ toggle popover window (winit, transparent,
+   │                                        borderless, always-on-top, positioned
+   │ right click                            under the icon, clamped to monitor)
+   └──▶ settings view
+                                             │
+                    iced app ── reqwest ──▶ https://signal.boringcode.dev/api/items
+                                            https://signal.boringcode.dev/api/preview
+                                             │
+                    external http(s) URLs ──▶ OS opener (default browser)
+```
+
+### Modules
+
+| Module | Content |
 | --- | --- |
-| Swift + `NSStatusItem` + `WKWebView` shell | Smallest bundle (~1–2 MB) and exact web parity, but macOS-only. Rejected because cross-platform is a stated requirement. |
-| Native SwiftUI/AppKit menu-bar list | Best runtime cost, but requires reimplementing cards, themes, and states, and invites visual drift. Rejected. |
-| Tauri v2 tray app loading the live site | Exact parity, ~5 MB, cross-platform tray/window support. **Chosen.** |
-| Tauri v2 with a local compact feed frontend calling `/api/items` | Full control and offline capability, but duplicates card markup and loses the web app's search/preview features unless we rebuild them. Deferred to a possible v2, not v1. |
+| `main.rs` / `app.rs` | winit event loop + iced `Application`; window attributes (decorations false, transparent, always-on-top, skip taskbar); single-instance guard (hand-rolled: existing-instance socket / `NSWorkspace` check); hide-on-blur (disabled in debug, as today) |
+| `tray.rs` | `tray-icon` status item, template icon, left/right click events |
+| `position.rs` | Popover placement under the tray icon: macOS via status-item window frame; Windows via `Shell_NotifyIconGetRect` / cursor position; Linux fallback where geometry is unavailable (same caveat as v1) |
+| `client.rs` | reqwest (rustls) + serde models mirroring the API payloads above; typed errors; retry surface for unreachable site |
+| `views/` | Feed list (cards from API fields: title, brief line, host, comments), source filter chips, search box, pagination ("View more"), article preview (block renderer for the five block kinds + inline segments; images fetched async), settings view (About, Open on startup, Quit), theme/density handling |
+| `store.rs` | Local persistence for theme, density, source selection, visited links — a JSON file in the app data directory; SQLite only if saved items grow beyond that |
+| `navigation.rs` | Ported unchanged (pure URL classification + tests); external links still go through the http(s)-only opener |
+| `state.rs` | Ported; the staleness rule now means "refetch `/api/items` on show" instead of "reload the SSR page" |
+| `macos.rs` | Ported `ActivationPolicy::Accessory`, `CAShapeLayer` mask on the winit view, `SMAppService` login item |
+| `windows.rs` / `linux.rs` | Platform stubs (square window until region-mask equivalents exist) |
 
-## Architecture
+### Behavior parity and improvements
 
-### Shape
-
-```
-Tray icon ──left click──▶ toggle borderless window (positioned under icon)
-   │                          │
-   │ right click              ▼
-   └──▶ menu            WebView → https://signal.boringcode.dev
-                              │
-                              ├─ internal navigation stays in the app
-                              └─ external / new-window URLs → default browser
-```
-
-The app is a Tauri v2 application with no local frontend in v1. The main window is
-created programmatically in Rust with `WebviewUrl::External`, which is required to
-attach `on_navigation` and `on_new_window` handlers.
-
-### Window behavior
-
-- Transparent borderless windows (`decorations: false`, `transparent(true)`, no
-  shadow). The feed is 420×650 (420×640 off macOS): a 10px pointer strip above
-  640px of content. The settings window is 420×320 (420×310 off macOS). On macOS a
-  native `CAShapeLayer` mask on each webview's host view provides the rounded (12px)
-  popover shape and the upward pointer. The mask is viewport-fixed, so it survives
-  scrolling and clips dialog backdrops; the page is offset 10px and a fixed top band
-  keeps content out of the pointer.
-- `always_on_top(true)`, `skip_taskbar(true)`, not resizable.
-- Created hidden at startup; the tray click shows the relevant window, positions it
-  under the tray icon (tauri-plugin-positioner, `TrayBottomCenter`), clamps it to
-  the monitor, and focuses it. The app is activated first so the Accessory app
-  actually becomes key; otherwise hide-on-blur would close the popover immediately.
-- Launching the app again, for example from Finder while Launch at Login is active,
-  exits the second instance and shows the existing feed popover instead of adding a
-  second tray icon (tauri-plugin-single-instance).
-- Any click that moves focus out of the app hides the window. Hide-on-blur is
-  disabled in debug builds so the inspector/dev workflow is usable.
-- Tray icon is a monochrome template image so macOS renders it correctly in light
-  and dark menu bars. Left-click toggles the feed window; right-click toggles the
-  settings window.
-- On macOS, set `ActivationPolicy::Accessory` in setup so no Dock icon is shown.
-  The activation policy and the layer mask are the macOS-specific behaviors; the
-  mask is the only piece Windows/Linux would need to replace with an equivalent
-  region mask.
-
-### Settings
-
-Right-clicking the tray icon toggles a second transparent popover, `settings`, with
-the same rounded mask. It is a local page (`ui/settings.html`) and the only window
-with a Tauri capability; its script is bundled with esbuild and calls app commands
-that are all gated to the `settings` window label.
-
-- **Open on startup** registers the app as a modern macOS login item through
-  `SMAppService.mainApp` (Windows/Linux keep tauri-plugin-autostart). The old
-  LaunchAgent from 0.1.x is migrated once at launch, and is removed only after the
-  modern item registers. If macOS requires approval, the panel reports it and
-  offers a shortcut to System Settings → Login Items.
-- **About** shows the app version and links to signal.boringcode.dev, the GitHub
-  repository, boringcode.dev, and the contact email.
-- **Quit signal.** exits the app.
-- Escape, or clicking outside, hides settings; opening one popover hides the other.
-
-The remote feed window has no IPC capability and cannot invoke any native command.
-
-### Feed freshness
-
-The page is an SSR snapshot, and the site itself does not refresh feed data when the
-popover is shown. The app records when the popover was hidden and applies one rule:
-
-- Hidden for 10 minutes or less: reopen without reloading, preserving an open
-  article preview, search text, scroll position, and theme.
-- Hidden for more than 10 minutes: reload the WebView as part of showing it, so the
-  SSR page fetches the current feed. A wall-clock comparison also covers
-  wake-from-sleep.
-- A popover left open for hours is not refreshed automatically; the site's in-page
-  refresh control covers that case.
-
-The 10-minute threshold is a single constant. Reloading is a page reload, so the
-web app's own caching and behavior apply unchanged.
-
-### Navigation policy
-
-One pure function classifies every URL interception:
-
-- Internal: same origin as the configured app URL → allow in the WebView.
-- External: any `http`/`https` URL on another origin → open with
-  `tauri-plugin-opener` and deny navigation in the app.
-- Ignore: anything else (custom schemes, `about:blank`, etc.) → deny silently or
-  route according to platform defaults; never open non-`http(s)` URLs externally
-  without an explicit allow list.
-
-`on_new_window` denies every popup and routes new-window `http(s)` URLs through the
-same external-open path. This covers `target="_blank"` links, which the web app uses
-for card titles, footer links, and the "Open source" actions. All current
-`target="_blank"` usages point at external URLs, so routing every new window
-externally does not break a same-origin flow today. `on_navigation` applies the same
-policy to top-level navigations.
-
-The desktop chrome also hides the site's `.site-footer`, so **View more** is the
-last item, and injects a card-click policy: with article preview disabled, clicking
-anywhere on a card navigates to its article URL, which the navigation policy opens
-in the default browser. With preview enabled, the site's own preview handler keeps
-the click.
-
-Escape-to-close is deferred. The page uses Escape to close the article preview,
-clear search, and dismiss dialogs, but the preview handler does not call
-`preventDefault`, so a remote-page listener cannot reliably tell whether the page
-already consumed the key. A selector-based workaround would couple the app to the
-site's DOM. V1 closes on click-outside and tray-click only; Escape can return later
-if the page exposes an explicit signal.
-
-### Persistence
-
-The app uses the WebView's default persistent data store. The web app already keeps
-theme, density, visible sources, preview/bookmark settings, visited links, and saved
-items in `localStorage`; all of it persists in the app's WebKit data directory,
-separate from Safari's. No native storage is introduced in v1.
-
-### Configuration
-
-- Production URL is the built-in default: `https://signal.boringcode.dev`.
-- `SIGNAL_DESKTOP_URL` environment variable overrides it at launch, so the app can
-  point at `http://127.0.0.1:8788` during local web development. The value must be
-  `http(s)`; invalid values fall back to production.
-- No settings file, no user-facing URL configuration.
-
-### Failure behavior
-
-- Window loads with the WebView's network state. If the site is unreachable, the
-  window shows the WebView's error surface; reopening after the staleness threshold,
-  or the site's own refresh control, retries. A polished offline/error page is out of
-  scope for v1.
-- A failed external open is logged to stderr and otherwise ignored (no dialogs).
+- Feed freshness: hidden ≤ 10 min ⇒ reopen in-place (scroll, filters, open
+  preview, theme preserved in memory); hidden > 10 min ⇒ refetch `/api/items` on
+  show. Same single constant. Better than v1: the SSR snapshot + full page reload
+  dance disappears; the API's edge cache makes the refetch cheap.
+- Preview: `/api/preview` blocks render natively in the popover; block kinds are
+  a closed inventory (above), so the renderer is bounded. Server-side rate
+  limits and anti-open-proxy validation apply unchanged.
+- Settings: native view replaces `ui/settings.html`. About (app version +
+  `/api/version` + links), Open on startup (`SMAppService`, with the same
+  LaunchAgent migration), Quit. The settings page is the last piece of web
+  content in the app; after it, the repo has no webview and no HTML UI.
+- Escape-to-close: now implementable — keyboard is fully ours. The v1 deferral
+  ("remote page may consume the key") disappears with the remote page. Escape
+  closes preview first, then search, then the popover, mirroring the site's
+  behavior.
+- Personalization: the API and the web UI both support it; see Scope.
 
 ### Security posture
 
-- Remote content is treated as untrusted: no `withGlobalTauri`, no remote-domain IPC,
-  and no capability for the feed window.
-- Only the local settings window has a Tauri capability, and every app command it
-  can call checks the invoking window label.
-- Only `http(s)` URLs are ever handed to the OS opener.
-- No secrets, tokens, or credentials are handled by the desktop app.
+Strictly better than v1, by construction:
 
-## Repository
+- No webview ⇒ no remote script execution, ever. The entire XSS/remote-IPC
+  class is eliminated; the v1 capability model (feed window has no IPC) becomes
+  moot because there is no remote content at all.
+- All API payloads are parsed into typed structs and rendered as text; nothing
+  is interpreted as markup or code.
+- Only `http(s)` URLs are ever handed to the OS opener (`navigation.rs` policy
+  ported unchanged).
+- No secrets, tokens, or credentials.
+- Bundle identifier stays `dev.boringcode.signal-desktop` so login-item identity
+  persists (the WebKit data directory becomes irrelevant).
 
-```
-boring-signal-desktop/
-├── package.json                 # pinned CLI + esbuild; dev/build/build:ui scripts
-├── README.md
-├── LICENSE
-├── docs/
-│   ├── DESIGN.md
-│   ├── IMPLEMENTATION-PLAN.md
-│   └── assets/
-├── ui/
-│   ├── settings.html
-│   ├── settings.css
-│   ├── settings-src.js          # bundled to ui/settings.js at build time
-│   └── signal.svg
-├── .github/workflows/
-│   ├── ci.yml
-│   └── release.yml
-└── src-tauri/
-    ├── Cargo.toml               # tauri v2, tray-icon feature, plugins
-    ├── build.rs
-    ├── tauri.conf.json          # window defaults, bundle identity, icons
-    ├── capabilities/
-    │   └── default.json         # settings window only
-    ├── icons/                   # app icons + tray template icon
-    └── src/
-        ├── main.rs
-        ├── lib.rs               # builder, setup, window events, commands
-        ├── navigation.rs        # pure URL classification + unit tests
-        ├── state.rs             # freshness state + unit tests
-        ├── window.rs            # popovers, placement, mask application
-        ├── tray.rs              # left/right tray events
-        ├── settings.rs          # settings commands + label/URL tests
-        ├── chrome.rs            # popover CSS and mask geometry
-        └── macos.rs             # NSApplication activation and CAShapeLayer mask
-```
+### Scope
 
-The repo is independent of `../boring-signal`. Icon source art is copied once from
-the web repo and committed here with a provenance note in the README.
+Native v1 targets feature parity with the shipped app: feed with source chips,
+search, pagination, article preview, external links in browser, light/dark
+theme, density, settings popover, login item, single-instance, freshness rule,
+single-instance relaunch behavior.
 
-## Tooling and build
+Non-goals (unchanged from v1): offline reading, notifications, badges, global
+hotkeys, Windows/Linux packaging (code must not block them), notarization,
+auto-update, server-side work.
 
-- Tauri v2 (current stable), Rust with `rustfmt` and `clippy -D warnings`.
-- `@tauri-apps/cli` and `esbuild` pinned as dev dependencies; `npm run dev` and
-  `npm run build` run `npm run build:ui` first.
-- Local builds produce unsigned bundles; releases are built by GitHub Actions for
-  macOS, Windows, and Linux. Signing/notarization is still a later project.
-- No full Xcode required: Tauri's bundler uses Command Line Tools plus `codesign`.
-  This is verified in the first milestone, before UI polish.
+Personalization is deferred to a fast-follow. The API is unchanged and a
+native client can call it directly, but the interests editor is a second input
+surface; v1 parity targets the core reading loop first. (Recorded as a
+decision, not a blocker.)
 
-## Verification
+### State migration
 
-Automated:
+Theme, density, and visited links currently live in the WebView's data store
+(WKWebsiteDataStore), which a native app cannot read portably. Users start with
+defaults once; theme/density are one-click to restore. Nothing else of
+substance is in the web store — a static-JS grep of the web app found only
+`signal.uiDensity` and `signal.theme` in localStorage.
 
-- `cargo test` covers URL classification, monitor clamping, freshness state, settings
-  command authorization, and opener URL validation.
-- `cargo fmt --check` and `cargo clippy -- -D warnings`.
-- GitHub Actions CI verifies on Ubuntu and builds the app on macOS, Windows, and
-  Linux; a `v*` tag publishes the three platform bundles with generated release
-  notes.
+## Migration path
 
-Manual, on the built app:
-
-1. Launch: tray icon appears, Dock has no signal icon.
-2. Left-click tray: feed popover opens under the icon with web styling.
-3. Right-click tray: settings popover opens under the icon; left-click closes it.
-4. Filters, search, theme switch, article preview, and saved items behave as on the
-   web.
-5. Click a card title and a footer GitHub link: both open in the default browser and
-   the app window stays on the feed.
-6. Freshness: hide briefly and reopen with a preview open — it is still open; hide
-   longer than the threshold (temporarily lowered for the test) and reopen — the
-   feed reloads.
-7. Click outside closes the open popover; opening one popover closes the other.
-8. Settings shows the version; Open on startup registers the macOS login item and
-   reports any approval requirement; links open in the browser; Quit exits.
-9. Launching the app again exits the second process and shows the feed popover.
-10. Quit and relaunch: theme and other web settings persist.
-11. With article preview off, clicking a card opens the article in the default
-    browser; with preview on, the site's preview opens instead.
+- Same repository. When this design is approved and planned, the Tauri shell
+  (`src-tauri/`, `ui/`, the Tauri CLI in `package.json`) is replaced by the
+  native crate; `docs/DESIGN.md` and `docs/IMPLEMENTATION-PLAN.md` stay as the
+  v1 record until the native build ships, then get updated per the docs policy
+  (never point readers at retired implementations).
+- Product name stays `boring-signal`, artifact stays `boring-signal.app`, so the
+  Homebrew cask and release workflow names hold; `release.yml` swaps the Tauri
+  CLI for the new packaging path.
+- Version sync across `package.json`, `Cargo.toml`, `Cargo.lock`,
+  `tauri.conf.json` simplifies to the files that remain.
+- First milestone before any UI polish: tray icon + transparent popover +
+  keyboard focus on macOS, proving the two riskiest hand-rolled pieces.
 
 ## Risks and open questions
 
-- **Keyboard focus in a borderless Tauri window.** The search field and settings
-  controls need text input. The app now activates itself before showing a window;
-  verify keyboard input in both popovers.
-- **`on_new_window` support.** Available on desktop targets in Tauri v2; verify
-  behavior for `target="_blank"` in WKWebView early, since the web app relies on it.
-- **Escape-to-close.** Deferred for the remote feed because the web app does not give
-  a reliable page-consumed signal. The local settings page closes on Escape.
-- **Positioning across displays.** TrayBottomCenter positioning must handle a
-  secondary monitor and screen edges; clamp the window to the visible frame.
-- **Site changes.** The app depends on the site's origin and its use of
-  `target="_blank"`, not on DOM structure. The navigation policy is intentionally
-  structural, not selector-based, to stay resilient.
-- **Cross-platform chrome.** The native layer mask is macOS-only; Windows/Linux build
-  and run with a square window until an equivalent region mask is added.
+- **Keyboard focus in a transparent borderless winit window.** The known-good
+  macOS pattern (nonactivating `NSPanel`, `canBecomeKey`,
+  `makeKeyAndOrderFront`) must be reproduced on winit. This is the biggest
+  technical risk of the iced path; the SwiftUI path has it solved by the
+  platform. Milestone one exists to kill this risk first.
+- **Tray positioning on Windows/Linux.** Same caveat as v1; Linux may need the
+  documented geometry fallback.
+- **Styling parity.** A one-time port of the web CSS values (colors, spacing,
+  radii) into the iced theme. Drift is bounded because all text composition is
+  server-side; the site's card markup changing no longer breaks the app.
+- **Preview renderer.** Largest new UI surface (five block kinds + inline
+  segments), but a closed inventory.
 
 ## What is left to the builder
 
-- Tray icon artwork refinement and the Linux tray-position fallback where geometry
-  may be unavailable.
-- A Windows/Linux equivalent of the macOS layer mask.
-- Signing, notarization, and auto-update.
+- A tray-icon + winit + transparent-popover spike on macOS (milestone one).
+- Exact reqwest/serde models from the API payloads (shapes above).
+- The block renderer and its visual style.
+- Windows/Linux equivalents of the mask and positioning.
+- Release-pipeline changes (no Tauri CLI).
+- Signing, notarization, auto-update (unchanged later work).

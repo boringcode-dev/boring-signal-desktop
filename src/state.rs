@@ -4,6 +4,7 @@ use url::Url;
 
 pub const STALE_AFTER: Duration = Duration::from_secs(600);
 
+#[allow(dead_code)]
 pub struct AppState {
     pub app_url: Url,
     hidden_at: Mutex<Option<Instant>>,

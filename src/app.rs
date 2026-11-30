@@ -2,7 +2,6 @@ use iced::keyboard;
 use iced::window::{self, Event as WindowEvent, Id as WindowId, Mode};
 use iced::{Element, Subscription, Task};
 use tray_icon::TrayIcon;
-use winit::dpi::PhysicalPosition;
 
 use crate::client::Api;
 use crate::platform;
@@ -43,20 +42,16 @@ pub struct WindowState {
 pub enum WindowAction {
     Show(View),
     Hide,
-    Focus,
-    Position(PhysicalPosition<i32>),
 }
 
 #[derive(Clone, Debug)]
 pub enum Message {
     Show,
+    ExternalShow,
     ToggleSettings,
-    Hide,
-    Quit,
     Feed(FeedMsg),
     Preview(PreviewMsg),
     Settings(SettingsMsg),
-    ClosePreview,
     Key(keyboard::Event),
     Window(WindowId, WindowEvent),
     MaskApplied(Result<(), String>),
@@ -72,7 +67,7 @@ pub struct App {
     pub settings: SettingsView,
     window_id: Option<WindowId>,
     tray: Option<TrayIcon>,
-    guard: Option<InstanceGuard>,
+    _guard: Option<InstanceGuard>,
 }
 
 impl App {
@@ -138,7 +133,7 @@ impl App {
             settings: SettingsView::new(),
             window_id: None,
             tray,
-            guard,
+            _guard: guard,
         };
         (app, initial)
     }
@@ -176,21 +171,12 @@ impl App {
                 }
                 return Task::none();
             }
-            Message::Settings(SettingsMsg::Close) => {
-                self.window.visible = false;
-                self.freshness.mark_hidden();
-                return self.apply(WindowAction::Hide);
-            }
             Message::Settings(SettingsMsg::Quit) => return iced::exit(),
             Message::Settings(settings_message) => {
                 return self
                     .settings
                     .update(settings_message)
                     .map(Message::Settings);
-            }
-            Message::ClosePreview => {
-                self.preview = None;
-                return Task::none();
             }
             Message::Key(event) => return self.on_key(event),
             Message::Window(id, event) => return self.on_window_event(id, event),
@@ -199,7 +185,6 @@ impl App {
                 eprintln!("failed to apply popover mask: {error}");
                 return Task::none();
             }
-            Message::Quit => return iced::exit(),
             Message::Show => {
                 if self.window.visible && self.window.view == View::Feed {
                     self.window.visible = false;
@@ -214,6 +199,18 @@ impl App {
                     self.window.visible = true;
                     self.window_action = Some(WindowAction::Show(View::Feed));
                 }
+            }
+            Message::ExternalShow => {
+                if self.window.visible && self.window.view == View::Feed {
+                    return Task::none();
+                }
+                if !self.window.visible && self.freshness.take_should_reload() {
+                    self.preview = None;
+                    extra = self.feed.update(FeedMsg::Refresh).map(Message::Feed);
+                }
+                self.window.view = View::Feed;
+                self.window.visible = true;
+                self.window_action = Some(WindowAction::Show(View::Feed));
             }
             Message::ToggleSettings => {
                 if self.window.visible && self.window.view == View::Settings {
@@ -235,11 +232,6 @@ impl App {
                             .map(|result| Message::Settings(SettingsMsg::VersionLoaded(result))),
                     ]);
                 }
-            }
-            Message::Hide => {
-                self.window.visible = false;
-                self.freshness.mark_hidden();
-                self.window_action = Some(WindowAction::Hide);
             }
         }
 
@@ -345,10 +337,6 @@ impl App {
                 Task::batch(tasks)
             }
             WindowAction::Hide => window::set_mode(id, Mode::Hidden),
-            WindowAction::Focus => window::gain_focus(id),
-            WindowAction::Position(position) => {
-                window::move_to(id, iced::Point::new(position.x as f32, position.y as f32))
-            }
         }
     }
 

@@ -1,6 +1,3 @@
-// Scaffold interfaces for later tasks in this plan land before their consumers.
-#![allow(dead_code)]
-
 mod app;
 mod chrome;
 mod client;
@@ -61,8 +58,9 @@ pub(crate) fn wake_stream() -> impl iced::futures::Stream<Item = Message> {
             };
             while let Some(event) = receiver.next().await {
                 let message = match event {
-                    UserEvent::Tray(TrayEvent::LeftClick) | UserEvent::Show => Message::Show,
+                    UserEvent::Tray(TrayEvent::LeftClick) => Message::Show,
                     UserEvent::Tray(TrayEvent::RightClick) => Message::ToggleSettings,
+                    UserEvent::Show => Message::ExternalShow,
                 };
                 if output.send(message).await.is_err() {
                     break;

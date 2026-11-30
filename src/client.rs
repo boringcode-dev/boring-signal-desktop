@@ -21,6 +21,7 @@ pub struct ItemsQuery {
     pub offset: u32,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct ItemsResponse {
     #[serde(default)]
@@ -38,6 +39,7 @@ pub struct ItemsResponse {
     pub items: Vec<Item>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Item {
     pub source: String,
@@ -78,6 +80,7 @@ pub struct PreviewResponse {
     pub reason: Option<String>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Block {
     #[serde(rename = "type")]
@@ -145,12 +148,12 @@ where
     #[serde(untagged)]
     enum Either<T> {
         Sequence(Vec<T>),
-        Flag(bool),
+        Other(serde::de::IgnoredAny),
     }
 
     Ok(match Either::deserialize(deserializer)? {
         Either::Sequence(values) => values,
-        Either::Flag(_) => Vec::new(),
+        Either::Other(_) => Vec::new(),
     })
 }
 
@@ -168,6 +171,7 @@ pub struct Segment {
     pub code: Option<bool>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub enum ApiError {
     Network(String),

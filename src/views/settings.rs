@@ -18,7 +18,6 @@ const TOP_PAD: u16 = 12;
 
 #[derive(Debug, Clone)]
 pub enum SettingsMsg {
-    Close,
     ToggleLoginItem(bool),
     LoginItemResult(Result<LoginItemStatus, String>),
     OpenLoginItems,
@@ -74,7 +73,7 @@ impl SettingsView {
                 }
                 Task::none()
             }
-            SettingsMsg::Close | SettingsMsg::Quit => Task::none(),
+            SettingsMsg::Quit => Task::none(),
         }
     }
 

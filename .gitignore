@@ -1,7 +1,4 @@
 node_modules/
 /target/
-src-tauri/target/
 .superpowers/
 .DS_Store
-src-tauri/gen/
-ui/settings.js
