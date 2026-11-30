@@ -10,6 +10,7 @@ use crate::theme::{display_font, palette, DensityKey, Palette, ThemeKey};
 
 pub const PAGE_LIMIT: u16 = 12;
 const MAX_VISITED: usize = 200;
+const SKELETON_ROWS: usize = 6;
 
 #[cfg(target_os = "macos")]
 const TOP_PAD: u16 = crate::app::POINTER_H as u16;
@@ -347,11 +348,7 @@ impl Feed {
 
     fn list(&self, palette: Palette) -> Element<'_, FeedMsg> {
         match self.status {
-            FeedStatus::Loading if self.items.is_empty() => {
-                column![text("Loading…").size(12).color(palette.muted),]
-                    .spacing(6)
-                    .into()
-            }
+            FeedStatus::Loading if self.items.is_empty() => self.skeletons(palette),
             FeedStatus::Error => column![
                 text(self.error.as_deref().unwrap_or("Couldn't load the feed."))
                     .size(12)
@@ -372,8 +369,11 @@ impl Feed {
                 text("Nothing here.").size(12).color(palette.muted).into()
             }
             _ => {
-                let mut cards = column![].spacing(6);
-                for item in &self.items {
+                let mut cards = column![].spacing(0);
+                for (index, item) in self.items.iter().enumerate() {
+                    if index > 0 {
+                        cards = cards.push(hairline(palette));
+                    }
                     cards = cards.push(self.card(item, palette));
                 }
                 cards.into()
@@ -382,25 +382,38 @@ impl Feed {
     }
 
     fn card<'a>(&'a self, item: &'a Item, palette: Palette) -> Element<'a, FeedMsg> {
-        let padding = match self.density {
-            DensityKey::Comfortable => 12,
-            DensityKey::Compact => 8,
+        let vertical = match self.density {
+            DensityKey::Comfortable => 13.0,
+            DensityKey::Compact => 8.0,
         };
-        let mut body = column![
+        let visited = is_visited(&self.visited, &item.url);
+
+        let title = row![
+            text(format!("{}.", item.index))
+                .size(10)
+                .font(iced::Font::MONOSPACE)
+                .color(palette.accent)
+                .width(Length::Fixed(24.0)),
             text(&item.title)
-                .size(14)
+                .size(16)
                 .font(display_font())
-                .color(palette.text),
-            text(&item.brief).size(12).color(palette.muted),
+                .color(if visited { palette.muted } else { palette.text }),
+        ]
+        .spacing(0);
+
+        let mut host_row = row![
+            mark_tile(&item.source, palette),
             text(&item.host).size(11).color(palette.muted),
         ]
-        .spacing(4);
+        .spacing(6)
+        .align_y(Alignment::Center);
 
         if let Some(comments) = &item.comments_url {
-            body = body.push(
-                button(text("comments").size(11))
+            host_row = host_row.push(Space::new().width(Length::Fill));
+            host_row = host_row.push(
+                button(text("comments").size(10).color(palette.accent))
                     .on_press(FeedMsg::OpenExternal(comments.clone()))
-                    .padding([2, 6])
+                    .padding([0, 2])
                     .style(move |_, _| button::Style {
                         background: None,
                         text_color: palette.accent,
@@ -409,24 +422,46 @@ impl Feed {
             );
         }
 
-        button(body)
-            .on_press(FeedMsg::OpenPreview(item.url.clone()))
-            .width(Length::Fill)
-            .padding(padding)
-            .style(move |_, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                button::Style {
-                    background: if hovered {
-                        Some(palette.surface_raised.into())
-                    } else {
-                        Some(palette.surface.into())
-                    },
-                    text_color: palette.text,
-                    border: card_border(palette),
-                    ..button::Style::default()
-                }
-            })
-            .into()
+        button(
+            column![
+                title,
+                host_row,
+                text(&item.brief).size(11).color(palette.muted),
+            ]
+            .spacing(5),
+        )
+        .on_press(FeedMsg::OpenPreview(item.url.clone()))
+        .width(Length::Fill)
+        .padding(Padding {
+            top: vertical,
+            right: 12.0,
+            bottom: vertical,
+            left: 4.0,
+        })
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: if hovered {
+                    Some(palette.accent_soft.into())
+                } else {
+                    None
+                },
+                text_color: if visited { palette.muted } else { palette.text },
+                ..button::Style::default()
+            }
+        })
+        .into()
+    }
+
+    fn skeletons(&self, palette: Palette) -> Element<'static, FeedMsg> {
+        let mut rows = column![].spacing(0);
+        for index in 0..SKELETON_ROWS {
+            if index > 0 {
+                rows = rows.push(hairline(palette));
+            }
+            rows = rows.push(skeleton_row(palette));
+        }
+        rows.into()
     }
 
     fn load_page(&self) -> Task<FeedMsg> {
@@ -518,6 +553,67 @@ fn hairline(palette: Palette) -> Element<'static, FeedMsg> {
             ..container::Style::default()
         })
         .into()
+}
+
+pub fn is_visited(visited: &[String], url: &str) -> bool {
+    visited.iter().any(|value| value == url)
+}
+
+fn mark_tile(source: &str, palette: Palette) -> Element<'static, FeedMsg> {
+    let mark = source_mark(source);
+    if mark.is_empty() {
+        return Space::new().into();
+    }
+    container(
+        text(mark)
+            .size(8)
+            .font(iced::Font::MONOSPACE)
+            .color(palette.accent),
+    )
+    .padding([1, 3])
+    .style(move |_| container::Style {
+        background: Some(palette.accent_soft.into()),
+        border: Border {
+            color: palette.accent_soft,
+            width: 0.0,
+            radius: 3.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn skeleton_row(palette: Palette) -> Element<'static, FeedMsg> {
+    let bar = move |width: Length, height: f32| -> Element<'static, FeedMsg> {
+        container(Space::new().width(width).height(Length::Fixed(height)))
+            .style(move |_| container::Style {
+                background: Some(palette.surface_raised.into()),
+                border: Border {
+                    color: palette.surface_raised,
+                    width: 0.0,
+                    radius: 3.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+    };
+
+    container(
+        column![
+            row![bar(Length::Fixed(18.0), 8.0), bar(Length::Fill, 12.0)].spacing(8),
+            bar(Length::Fill, 9.0),
+            bar(Length::Fixed(110.0), 8.0),
+        ]
+        .spacing(8),
+    )
+    .padding(Padding {
+        top: 13.0,
+        right: 12.0,
+        bottom: 13.0,
+        left: 4.0,
+    })
+    .width(Length::Fill)
+    .into()
 }
 
 fn card_border(palette: Palette) -> Border {
@@ -650,6 +746,19 @@ mod tests {
             DensityKey::Comfortable,
             sources,
         )
+    }
+
+    #[test]
+    fn visited_matches_the_exact_url_only() {
+        let visited = vec!["https://example.com/1".to_string()];
+        assert!(is_visited(&visited, "https://example.com/1"));
+        assert!(!is_visited(&visited, "https://example.com/2"));
+        assert!(!is_visited(&[], "https://example.com/1"));
+    }
+
+    #[test]
+    fn skeleton_loading_reserves_six_rows() {
+        assert_eq!(SKELETON_ROWS, 6);
     }
 
     #[test]
