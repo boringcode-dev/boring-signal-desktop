@@ -246,6 +246,9 @@ impl Feed {
             }
             FeedMsg::OpenSettings => Task::none(),
             FeedMsg::PersonalizeLoaded(result) => {
+                if self.filter != Filter::ForYou {
+                    return Task::none();
+                }
                 match result {
                     Ok(response) => {
                         self.caption = personalization_caption(response.personalization.as_deref());
@@ -757,10 +760,15 @@ impl Feed {
     }
 
     fn persist(&mut self) {
+        let filter_source = match &self.filter {
+            Filter::Source(source) => Some(source.clone()),
+            _ => None,
+        };
         let state = StoredState {
             theme: self.theme,
             density: self.density,
-            sources: self.filter_sources(),
+            sources: filter_source.iter().cloned().collect(),
+            filter_source,
             visited: self.visited.clone(),
             bookmarks: self.bookmarks.clone(),
             bookmarks_enabled: self.bookmarks_enabled,
@@ -886,6 +894,13 @@ pub fn filter_for_chip(current: &Filter, chip: &Chip) -> Filter {
         },
         Chip::Saved => Filter::Saved,
         Chip::ForYou => Filter::ForYou,
+    }
+}
+
+pub fn filter_seed(stored: &StoredState) -> Vec<String> {
+    match &stored.filter_source {
+        Some(source) => vec![source.clone()],
+        None => stored.sources.clone(),
     }
 }
 
@@ -1208,6 +1223,67 @@ mod tests {
         assert_eq!(feed.filter, Filter::Source("hackernews".to_string()));
         assert!(feed.search.is_empty());
         assert!(!feed.search_open);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn enabled_subset_never_becomes_the_restored_filter() {
+        let dir = store_dir("enabled-relaunch");
+        let path = dir.join("state.json");
+        let mut feed = feed_at(&path, Vec::new());
+        feed.sources = vec![
+            "hackernews".to_string(),
+            "github".to_string(),
+            "huggingface".to_string(),
+        ];
+
+        let _ = feed.update(FeedMsg::ToggleSourceEnabled("github".to_string()));
+        assert_eq!(feed.filter, Filter::All);
+
+        let stored = Store::at(path).load();
+        assert!(stored.filter_source.is_none());
+        assert!(stored.sources.is_empty());
+        assert_eq!(
+            stored.enabled_sources,
+            vec!["hackernews".to_string(), "huggingface".to_string()]
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn filter_seed_prefers_the_new_field_and_falls_back_to_legacy_sources() {
+        let mut stored = StoredState::default();
+        stored.sources = vec!["github".to_string()];
+        assert_eq!(filter_seed(&stored), vec!["github".to_string()]);
+
+        stored.filter_source = Some("hackernews".to_string());
+        assert_eq!(filter_seed(&stored), vec!["hackernews".to_string()]);
+
+        stored.filter_source = None;
+        stored.sources.clear();
+        assert!(filter_seed(&stored).is_empty());
+    }
+
+    #[test]
+    fn personalize_responses_are_ignored_off_the_for_you_filter() {
+        let dir = store_dir("personalize-guard");
+        let mut feed = feed_at(&dir.join("state.json"), Vec::new());
+        feed.items = vec![item(1)];
+        feed.status = FeedStatus::Ready;
+
+        let response = PersonalizeResponse {
+            generated_at: None,
+            personalization: Some("llm".to_string()),
+            has_next: false,
+            items: vec![item(2)],
+        };
+        let _ = feed.update(FeedMsg::PersonalizeLoaded(Ok(response)));
+
+        assert_eq!(feed.items.len(), 1);
+        assert_eq!(feed.items[0].index, 1);
+        assert!(feed.caption.is_none());
 
         let _ = std::fs::remove_dir_all(dir);
     }

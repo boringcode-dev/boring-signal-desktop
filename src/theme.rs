@@ -15,6 +15,19 @@ pub enum ThemeKey {
 }
 
 impl ThemeKey {
+    pub fn parse(raw: &str) -> Option<ThemeKey> {
+        Some(match raw {
+            "auto" => ThemeKey::Auto,
+            "ink" | "dark" => ThemeKey::Ink,
+            "paper" | "light" => ThemeKey::Paper,
+            "sepia" => ThemeKey::Sepia,
+            "terminal" => ThemeKey::Terminal,
+            "glacier" => ThemeKey::Glacier,
+            "ember" => ThemeKey::Ember,
+            _ => return None,
+        })
+    }
+
     #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
@@ -52,22 +65,13 @@ impl<'de> Deserialize<'de> for ThemeKey {
         D: Deserializer<'de>,
     {
         let raw = String::deserialize(deserializer)?;
-        Ok(match raw.as_str() {
-            "auto" => ThemeKey::Auto,
-            "ink" | "dark" => ThemeKey::Ink,
-            "paper" | "light" => ThemeKey::Paper,
-            "sepia" => ThemeKey::Sepia,
-            "terminal" => ThemeKey::Terminal,
-            "glacier" => ThemeKey::Glacier,
-            "ember" => ThemeKey::Ember,
-            other => {
-                return Err(serde::de::Error::unknown_variant(
-                    other,
-                    &[
-                        "auto", "ink", "paper", "sepia", "terminal", "glacier", "ember",
-                    ],
-                ))
-            }
+        ThemeKey::parse(&raw).ok_or_else(|| {
+            serde::de::Error::unknown_variant(
+                &raw,
+                &[
+                    "auto", "ink", "paper", "sepia", "terminal", "glacier", "ember",
+                ],
+            )
         })
     }
 }
@@ -99,6 +103,16 @@ pub enum DensityKey {
     #[default]
     Comfortable,
     Compact,
+}
+
+impl DensityKey {
+    pub fn parse(raw: &str) -> Option<DensityKey> {
+        Some(match raw {
+            "comfortable" | "current" => DensityKey::Comfortable,
+            "compact" => DensityKey::Compact,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

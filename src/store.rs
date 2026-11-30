@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::paths;
 use crate::theme::{DensityKey, ThemeKey};
@@ -39,12 +39,15 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredState {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_theme")]
     pub theme: ThemeKey,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_density")]
     pub density: DensityKey,
+    /// Legacy filter seed; superseded by `filter_source`.
     #[serde(default)]
     pub sources: Vec<String>,
+    #[serde(default)]
+    pub filter_source: Option<String>,
     #[serde(default)]
     pub visited: Vec<String>,
     #[serde(default)]
@@ -61,12 +64,32 @@ pub struct StoredState {
     pub enabled_sources: Vec<String>,
 }
 
+fn lenient_theme<'de, D>(deserializer: D) -> Result<ThemeKey, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_str().and_then(ThemeKey::parse).unwrap_or_default())
+}
+
+fn lenient_density<'de, D>(deserializer: D) -> Result<DensityKey, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(DensityKey::parse)
+        .unwrap_or_default())
+}
+
 impl Default for StoredState {
     fn default() -> Self {
         StoredState {
             theme: ThemeKey::default(),
             density: DensityKey::Comfortable,
             sources: Vec::new(),
+            filter_source: None,
             visited: Vec::new(),
             bookmarks: Vec::new(),
             bookmarks_enabled: true,
@@ -118,7 +141,9 @@ impl Store {
             fs::create_dir_all(parent).map_err(StoreError::Io)?;
         }
         let bytes = serde_json::to_vec_pretty(state).map_err(StoreError::Serialize)?;
-        fs::write(&self.path, bytes).map_err(StoreError::Io)
+        let temp = self.path.with_extension("json.tmp");
+        fs::write(&temp, bytes).map_err(StoreError::Io)?;
+        fs::rename(&temp, &self.path).map_err(StoreError::Io)
     }
 }
 
@@ -176,6 +201,28 @@ mod tests {
         std::fs::write(&path, "not json").expect("write");
 
         assert_eq!(Store::at(path).load(), StoredState::default());
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unknown_theme_keeps_the_rest_of_the_state() {
+        let dir = temp_dir("lenient-theme");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("state.json");
+        std::fs::write(
+            &path,
+            r#"{"theme":"banana","density":"compact","sources":["github"],"visited":["v"],"bookmarks":[{"url":"u","title":"t","source":"s","host":"h"}],"interests":["rust"]}"#,
+        )
+        .expect("write");
+
+        let state = Store::at(path).load();
+        assert_eq!(state.theme, ThemeKey::Auto);
+        assert_eq!(state.density, DensityKey::Compact);
+        assert_eq!(state.sources, vec!["github".to_string()]);
+        assert_eq!(state.visited, vec!["v".to_string()]);
+        assert_eq!(state.bookmarks.len(), 1);
+        assert_eq!(state.interests, vec!["rust".to_string()]);
 
         let _ = std::fs::remove_dir_all(dir);
     }

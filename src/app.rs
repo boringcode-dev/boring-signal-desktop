@@ -123,7 +123,7 @@ impl App {
             store,
             stored.theme,
             stored.density,
-            stored.sources.clone(),
+            crate::views::feed::filter_seed(&stored),
         );
         let initial = Task::batch([
             feed.update(FeedMsg::Refresh).map(Message::Feed),
