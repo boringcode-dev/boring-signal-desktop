@@ -3,8 +3,10 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSScreen, NSVi
 use objc2_core_graphics::{CGDisplayBounds, CGGetActiveDisplayList};
 use objc2_quartz_core::CAShapeLayer;
 use raw_window_handle::RawWindowHandle;
+use smappservice_rs::{AppService, ServiceStatus, ServiceType};
 
 use crate::chrome::{mask_segments, PathSegment};
+use crate::platform::{LoginItemError, LoginItemStatus};
 use crate::position::Rect;
 
 /// Makes the Accessory app active before showing the popover. Without this,
@@ -139,4 +141,76 @@ pub fn apply_mask(
     }
 
     Ok(())
+}
+
+fn login_service() -> AppService {
+    AppService::new(ServiceType::MainApp)
+}
+
+pub fn login_status() -> Result<LoginItemStatus, LoginItemError> {
+    let status = login_service().status();
+    Ok(LoginItemStatus {
+        enabled: status == ServiceStatus::Enabled,
+        needs_approval: status == ServiceStatus::RequiresApproval,
+    })
+}
+
+pub fn set_login_item(enabled: bool) -> Result<LoginItemStatus, LoginItemError> {
+    let service = login_service();
+
+    if enabled {
+        if let Err(error) = service.register() {
+            let status = service.status();
+            if matches!(
+                status,
+                ServiceStatus::NotRegistered | ServiceStatus::NotFound
+            ) {
+                return Err(LoginItemError::Os {
+                    message: error.to_string(),
+                });
+            }
+        }
+    } else {
+        let _ = service.unregister();
+    }
+
+    login_status()
+}
+
+/// One-time upgrade from the v0.1.x LaunchAgent to `SMAppService`. The old
+/// agent is removed only after the modern login item is registered.
+pub fn migrate_launch_agent() -> Result<(), LoginItemError> {
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
+    let Some(home) = dirs::home_dir() else {
+        return Ok(());
+    };
+    let plist = home
+        .join("Library")
+        .join("LaunchAgents")
+        .join("boring-signal.plist");
+    if !plist.exists() {
+        return Ok(());
+    }
+
+    let service = login_service();
+    let status = service.status();
+    if matches!(
+        status,
+        ServiceStatus::NotRegistered | ServiceStatus::NotFound
+    ) && service.register().is_err()
+    {
+        return Err(LoginItemError::Os {
+            message: "could not register the login item".to_string(),
+        });
+    }
+
+    std::fs::remove_file(&plist).map_err(|error| LoginItemError::Os {
+        message: error.to_string(),
+    })
+}
+
+pub fn open_login_items_pane() {
+    AppService::open_system_settings_login_items();
 }

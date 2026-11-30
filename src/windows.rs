@@ -7,3 +7,19 @@ pub fn apply_mask(
 ) -> Result<(), String> {
     Ok(())
 }
+
+use crate::platform::{LoginItemError, LoginItemStatus};
+
+pub fn login_status() -> Result<LoginItemStatus, LoginItemError> {
+    Err(LoginItemError::Unsupported)
+}
+
+pub fn set_login_item(_enabled: bool) -> Result<LoginItemStatus, LoginItemError> {
+    Err(LoginItemError::Unsupported)
+}
+
+pub fn migrate_launch_agent() -> Result<(), LoginItemError> {
+    Ok(())
+}
+
+pub fn open_login_items_pane() {}

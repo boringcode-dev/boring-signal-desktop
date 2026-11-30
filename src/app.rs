@@ -1,7 +1,6 @@
 use iced::keyboard;
-use iced::widget::{center, column, container, text};
 use iced::window::{self, Event as WindowEvent, Id as WindowId, Mode};
-use iced::{Element, Length, Subscription, Task};
+use iced::{Element, Subscription, Task};
 use tray_icon::TrayIcon;
 use winit::dpi::PhysicalPosition;
 
@@ -11,10 +10,10 @@ use crate::position;
 use crate::single_instance::{self, InstanceError, InstanceGuard};
 use crate::state::AppState;
 use crate::store::Store;
-use crate::theme;
 use crate::tray;
 use crate::views::feed::{Feed, FeedMsg};
 use crate::views::preview::{PreviewMsg, PreviewState};
+use crate::views::settings::{SettingsMsg, SettingsView};
 
 #[cfg(target_os = "macos")]
 pub const POPOVER_H: f64 = 650.0;
@@ -56,6 +55,7 @@ pub enum Message {
     Quit,
     Feed(FeedMsg),
     Preview(PreviewMsg),
+    Settings(SettingsMsg),
     ClosePreview,
     Key(keyboard::Event),
     Window(WindowId, WindowEvent),
@@ -69,6 +69,7 @@ pub struct App {
     pub freshness: AppState,
     pub feed: Feed,
     pub preview: Option<PreviewState>,
+    pub settings: SettingsView,
     window_id: Option<WindowId>,
     tray: Option<TrayIcon>,
     guard: Option<InstanceGuard>,
@@ -78,6 +79,10 @@ impl App {
     pub fn new() -> (App, Task<Message>) {
         #[cfg(target_os = "macos")]
         crate::macos::set_accessory_policy();
+
+        if let Err(error) = platform::migrate_launch_agent() {
+            eprintln!("launch-agent migration: {error}");
+        }
 
         let guard = match single_instance::acquire() {
             Ok(guard) => Some(guard),
@@ -130,6 +135,7 @@ impl App {
             freshness: AppState::new(base),
             feed,
             preview: None,
+            settings: SettingsView::new(),
             window_id: None,
             tray,
             guard,
@@ -170,6 +176,18 @@ impl App {
                 }
                 return Task::none();
             }
+            Message::Settings(SettingsMsg::Close) => {
+                self.window.visible = false;
+                self.freshness.mark_hidden();
+                return self.apply(WindowAction::Hide);
+            }
+            Message::Settings(SettingsMsg::Quit) => return iced::exit(),
+            Message::Settings(settings_message) => {
+                return self
+                    .settings
+                    .update(settings_message)
+                    .map(Message::Settings);
+            }
             Message::ClosePreview => {
                 self.preview = None;
                 return Task::none();
@@ -206,6 +224,16 @@ impl App {
                     self.window.view = View::Settings;
                     self.window.visible = true;
                     self.window_action = Some(WindowAction::Show(View::Settings));
+                    extra = Task::batch([
+                        Task::future(async {
+                            Message::Settings(SettingsMsg::LoginItemResult(
+                                platform::login_status().map_err(|error| error.to_string()),
+                            ))
+                        }),
+                        self.api
+                            .version()
+                            .map(|result| Message::Settings(SettingsMsg::VersionLoaded(result))),
+                    ]);
                 }
             }
             Message::Hide => {
@@ -226,24 +254,9 @@ impl App {
         if let Some(preview) = &self.preview {
             return preview.view(self.feed.theme).map(Message::Preview);
         }
-        let palette = theme::palette(self.feed.theme);
         match self.window.view {
             View::Feed => self.feed.view().map(Message::Feed),
-            View::Settings => container(center(
-                column![
-                    text("signal.").size(28).color(palette.text),
-                    text("settings").color(palette.muted),
-                ]
-                .spacing(12),
-            ))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(palette.bg.into()),
-                text_color: Some(palette.text),
-                ..container::Style::default()
-            })
-            .into(),
+            View::Settings => self.settings.view(self.feed.theme).map(Message::Settings),
         }
     }
 
