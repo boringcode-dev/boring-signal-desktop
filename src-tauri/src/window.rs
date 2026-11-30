@@ -285,6 +285,7 @@ fn scale_for_cursor(_app: &AppHandle) -> Option<f64> {
     None
 }
 
+#[cfg(target_os = "macos")]
 fn scale_for_point(point: (f64, f64), frames: &[(f64, f64, f64, f64, f64)]) -> Option<f64> {
     frames.iter().find_map(|(x, y, width, height, scale)| {
         let inside =
@@ -364,6 +365,7 @@ mod tests {
         assert_eq!(frame_for_anchor(anchor(900.0), &frames), Some(frames[0]));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn resolves_the_scale_of_the_screen_under_the_cursor() {
         let frames = [
