@@ -118,7 +118,12 @@ impl PreviewState {
         }
     }
 
-    pub fn view(&self, theme: ThemeKey, system_dark: bool) -> Element<'_, PreviewMsg> {
+    pub fn view(
+        &self,
+        theme: ThemeKey,
+        system_dark: bool,
+        mermaid_enabled: bool,
+    ) -> Element<'_, PreviewMsg> {
         let palette = palette(crate::theme::resolve(theme, system_dark));
 
         let header = row![button(text("Close").size(12))
@@ -151,7 +156,7 @@ impl PreviewState {
                 };
                 match &response.reason {
                     Some(reason) => text(reason_message(reason)).color(palette.muted).into(),
-                    None => self.article(response, palette),
+                    None => self.article(response, palette, mermaid_enabled),
                 }
             }
         };
@@ -177,11 +182,17 @@ impl PreviewState {
         &'a self,
         response: &'a PreviewResponse,
         palette: Palette,
+        mermaid_enabled: bool,
     ) -> Element<'a, PreviewMsg> {
         let mut article = column![].spacing(10);
 
         if let Some(title) = &response.title {
-            article = article.push(text(title).size(19).color(palette.text));
+            article = article.push(
+                text(title)
+                    .size(20)
+                    .font(crate::theme::display_font())
+                    .color(palette.text),
+            );
         }
 
         let byline = byline_line(
@@ -232,13 +243,26 @@ impl PreviewState {
         }
 
         for block in &response.blocks {
-            if let Some(element) = block_element(block, &self.images, palette) {
+            if let Some(element) = block_element(block, &self.images, palette, mermaid_enabled) {
                 article = article.push(element);
             }
         }
 
         article.into()
     }
+}
+
+pub fn is_mermaid(block: &Block) -> bool {
+    block.kind == BlockKind::Code
+        && block
+            .language
+            .as_deref()
+            .map(|language| language.eq_ignore_ascii_case("mermaid"))
+            .unwrap_or(false)
+}
+
+pub fn mermaid_fallback_text() -> &'static str {
+    "mermaid diagram (rendered on the web)"
 }
 
 pub fn reason_message(reason: &str) -> &'static str {
@@ -324,6 +348,7 @@ pub fn block_element<'a>(
     block: &'a Block,
     images: &'a HashMap<String, ImageStatus>,
     palette: Palette,
+    mermaid_enabled: bool,
 ) -> Option<Element<'a, PreviewMsg>> {
     let rich = if block.segments.is_empty() {
         None
@@ -335,6 +360,7 @@ pub fn block_element<'a>(
         BlockKind::Unknown => return None,
         BlockKind::Heading => text(block.text.as_deref().unwrap_or(""))
             .size(17)
+            .font(crate::theme::display_font())
             .color(palette.text)
             .into(),
         BlockKind::Paragraph => rich.unwrap_or_else(|| {
@@ -373,10 +399,39 @@ pub fn block_element<'a>(
                 })
                 .into()
         }
+        BlockKind::Code if is_mermaid(block) && mermaid_enabled => {
+            let mut fallback = column![].spacing(4);
+            if !block.text.as_deref().unwrap_or("").trim().is_empty() {
+                fallback = fallback.push(
+                    text(block.text.as_deref().unwrap_or(""))
+                        .font(Font::MONOSPACE)
+                        .size(11)
+                        .color(palette.muted),
+                );
+            }
+            fallback = fallback.push(
+                text(mermaid_fallback_text())
+                    .size(10)
+                    .color(palette.warning),
+            );
+            container(fallback)
+                .padding(8)
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(palette.surface.into()),
+                    border: Border {
+                        color: palette.border,
+                        width: 1.0,
+                        radius: 6.0.into(),
+                    },
+                    ..container::Style::default()
+                })
+                .into()
+        }
         BlockKind::Code => container(
             text(block.text.as_deref().unwrap_or(""))
                 .font(Font::MONOSPACE)
-                .size(12)
+                .size(11)
                 .color(palette.text),
         )
         .padding(8)
@@ -495,11 +550,30 @@ mod tests {
     }
 
     #[test]
+    fn mermaid_fences_are_detected_case_insensitively() {
+        let mut code = block(BlockKind::Code);
+        code.language = Some("mermaid".to_string());
+        assert!(is_mermaid(&code));
+
+        code.language = Some("Mermaid".to_string());
+        assert!(is_mermaid(&code));
+
+        code.language = Some("rust".to_string());
+        assert!(!is_mermaid(&code));
+
+        assert!(!is_mermaid(&block(BlockKind::Paragraph)));
+        assert_eq!(
+            mermaid_fallback_text(),
+            "mermaid diagram (rendered on the web)"
+        );
+    }
+
+    #[test]
     fn block_element_unknown_is_none() {
         let images = HashMap::new();
         let palette = crate::theme::palette(ThemeKey::Paper);
 
-        assert!(block_element(&block(BlockKind::Unknown), &images, palette).is_none());
+        assert!(block_element(&block(BlockKind::Unknown), &images, palette, true).is_none());
         for kind in [
             BlockKind::Heading,
             BlockKind::Paragraph,
@@ -509,7 +583,7 @@ mod tests {
             BlockKind::Image,
             BlockKind::Table,
         ] {
-            assert!(block_element(&block(kind), &images, palette).is_some());
+            assert!(block_element(&block(kind), &images, palette, true).is_some());
         }
     }
 

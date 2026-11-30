@@ -314,7 +314,7 @@ impl App {
     pub fn view(&self) -> Element<'_, Message> {
         if let Some(preview) = &self.preview {
             return preview
-                .view(self.feed.theme, self.system_dark)
+                .view(self.feed.theme, self.system_dark, self.feed.mermaid)
                 .map(Message::Preview);
         }
         match self.window.view {
