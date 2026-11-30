@@ -80,8 +80,13 @@ impl SettingsView {
         }
     }
 
-    pub fn view(&self, theme: ThemeKey, density: DensityKey) -> Element<'_, SettingsMsg> {
-        let palette = palette(theme);
+    pub fn view(
+        &self,
+        theme: ThemeKey,
+        density: DensityKey,
+        system_dark: bool,
+    ) -> Element<'_, SettingsMsg> {
+        let palette = palette(crate::theme::resolve(theme, system_dark));
 
         let version = match &self.version {
             Some(server) => format!("{} · server {}", env!("CARGO_PKG_VERSION"), server),
@@ -144,13 +149,13 @@ impl SettingsView {
                 vec![
                     (
                         "Light",
-                        theme == ThemeKey::Light,
-                        SettingsMsg::SetTheme(ThemeKey::Light),
+                        theme == ThemeKey::Paper,
+                        SettingsMsg::SetTheme(ThemeKey::Paper),
                     ),
                     (
                         "Dark",
-                        theme == ThemeKey::Dark,
-                        SettingsMsg::SetTheme(ThemeKey::Dark),
+                        theme == ThemeKey::Ink,
+                        SettingsMsg::SetTheme(ThemeKey::Ink),
                     ),
                 ],
             ),
@@ -191,7 +196,7 @@ impl SettingsView {
                 .on_press(SettingsMsg::Quit)
                 .padding([6, 10])
                 .style(move |_, _| button::Style {
-                    background: Some(palette.card.into()),
+                    background: Some(palette.surface.into()),
                     text_color: palette.accent,
                     border: Border {
                         color: palette.border,
@@ -237,7 +242,7 @@ fn section<'a>(
         .width(Length::Fill)
         .padding(10)
         .style(move |_| container::Style {
-            background: Some(palette.card.into()),
+            background: Some(palette.surface.into()),
             border: Border {
                 color: palette.border,
                 width: 1.0,
@@ -280,7 +285,14 @@ fn choice<'a>(
     .on_press(message)
     .padding([3, 8])
     .style(move |_, _| button::Style {
-        background: Some(if active { palette.accent } else { palette.card }.into()),
+        background: Some(
+            if active {
+                palette.accent
+            } else {
+                palette.surface
+            }
+            .into(),
+        ),
         text_color: palette.text,
         border: Border {
             color: palette.border,

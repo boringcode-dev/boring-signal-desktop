@@ -47,6 +47,7 @@ pub struct Feed {
     pub page: u32,
     pub has_next: bool,
     pub theme: ThemeKey,
+    pub system_dark: bool,
     pub density: DensityKey,
     visited: Vec<String>,
     error: Option<String>,
@@ -72,6 +73,7 @@ impl Feed {
             page: 0,
             has_next: false,
             theme,
+            system_dark: false,
             density,
             visited,
             error: None,
@@ -155,7 +157,7 @@ impl Feed {
     }
 
     pub fn view(&self) -> Element<'_, FeedMsg> {
-        let palette = palette(self.theme);
+        let palette = palette(crate::theme::resolve(self.theme, self.system_dark));
 
         let mut content = column![].spacing(10);
 
@@ -182,7 +184,7 @@ impl Feed {
                     .width(Length::Fill)
                     .padding(8)
                     .style(move |_, _| button::Style {
-                        background: Some(palette.card.into()),
+                        background: Some(palette.surface.into()),
                         text_color: palette.accent,
                         border: card_border(palette),
                         ..button::Style::default()
@@ -219,7 +221,7 @@ impl Feed {
                     .on_press(FeedMsg::Refresh)
                     .padding(8)
                     .style(move |_, _| button::Style {
-                        background: Some(palette.card.into()),
+                        background: Some(palette.surface.into()),
                         text_color: palette.accent,
                         border: card_border(palette),
                         ..button::Style::default()
@@ -272,9 +274,9 @@ impl Feed {
                 button::Style {
                     background: Some(
                         if hovered {
-                            palette.card_hover
+                            palette.surface_raised
                         } else {
-                            palette.card
+                            palette.surface
                         }
                         .into(),
                     ),
@@ -296,7 +298,14 @@ impl Feed {
         .on_press(FeedMsg::ToggleSource(source.to_string()))
         .padding([4, 8])
         .style(move |_, _| button::Style {
-            background: Some(if active { palette.accent } else { palette.card }.into()),
+            background: Some(
+                if active {
+                    palette.accent
+                } else {
+                    palette.surface
+                }
+                .into(),
+            ),
             text_color: palette.text,
             border: Border {
                 color: palette.border,
@@ -503,7 +512,7 @@ mod tests {
         Feed::new(
             Api::new(Url::parse("https://signal.boringcode.dev").unwrap()),
             Store::at(path.to_path_buf()),
-            ThemeKey::Light,
+            ThemeKey::Paper,
             DensityKey::Comfortable,
             sources,
         )
@@ -525,12 +534,12 @@ mod tests {
         let path = dir.join("state.json");
         let mut feed = feed_at(&path, Vec::new());
 
-        feed.set_theme(ThemeKey::Dark);
+        feed.set_theme(ThemeKey::Ink);
         feed.set_density(DensityKey::Compact);
         let _ = feed.update(FeedMsg::ToggleSource("github".to_string()));
 
         let stored = Store::at(path).load();
-        assert_eq!(stored.theme, ThemeKey::Dark);
+        assert_eq!(stored.theme, ThemeKey::Ink);
         assert_eq!(stored.density, DensityKey::Compact);
         assert_eq!(stored.sources, vec!["github".to_string()]);
 

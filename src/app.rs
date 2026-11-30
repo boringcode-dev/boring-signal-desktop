@@ -54,6 +54,7 @@ pub enum Message {
     Preview(PreviewMsg),
     Settings(SettingsMsg),
     Key(keyboard::Event),
+    SystemTheme(iced::theme::Mode),
     Window(WindowId, WindowEvent),
     MaskApplied(Result<(), String>),
 }
@@ -63,6 +64,7 @@ pub struct App {
     pub window_action: Option<WindowAction>,
     pub api: Api,
     pub freshness: AppState,
+    pub system_dark: bool,
     pub feed: Feed,
     pub preview: Option<PreviewState>,
     pub settings: SettingsView,
@@ -120,7 +122,10 @@ impl App {
             stored.density,
             stored.sources.clone(),
         );
-        let initial = feed.update(FeedMsg::Refresh).map(Message::Feed);
+        let initial = Task::batch([
+            feed.update(FeedMsg::Refresh).map(Message::Feed),
+            iced::system::theme().map(Message::SystemTheme),
+        ]);
 
         let app = App {
             window: WindowState {
@@ -130,6 +135,7 @@ impl App {
             window_action: None,
             api,
             freshness: AppState::new(base),
+            system_dark: false,
             feed,
             preview: None,
             settings: SettingsView::new(),
@@ -144,6 +150,7 @@ impl App {
     pub fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             iced::window::events().map(|(id, event)| Message::Window(id, event)),
+            iced::system::theme_changes().map(Message::SystemTheme),
             Subscription::run(crate::wake_stream),
             iced::keyboard::listen().map(Message::Key),
         ])
@@ -190,6 +197,11 @@ impl App {
                     .map(Message::Settings);
             }
             Message::Key(event) => return self.on_key(event),
+            Message::SystemTheme(mode) => {
+                self.system_dark = mode == iced::theme::Mode::Dark;
+                self.feed.system_dark = self.system_dark;
+                return Task::none();
+            }
             Message::Window(id, event) => return self.on_window_event(id, event),
             Message::MaskApplied(Ok(())) => return Task::none(),
             Message::MaskApplied(Err(error)) => {
@@ -260,13 +272,15 @@ impl App {
 
     pub fn view(&self) -> Element<'_, Message> {
         if let Some(preview) = &self.preview {
-            return preview.view(self.feed.theme).map(Message::Preview);
+            return preview
+                .view(self.feed.theme, self.system_dark)
+                .map(Message::Preview);
         }
         match self.window.view {
             View::Feed => self.feed.view().map(Message::Feed),
             View::Settings => self
                 .settings
-                .view(self.feed.theme, self.feed.density)
+                .view(self.feed.theme, self.feed.density, self.system_dark)
                 .map(Message::Settings),
         }
     }

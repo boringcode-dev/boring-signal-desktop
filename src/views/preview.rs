@@ -115,14 +115,14 @@ impl PreviewState {
         }
     }
 
-    pub fn view(&self, theme: ThemeKey) -> Element<'_, PreviewMsg> {
-        let palette = palette(theme);
+    pub fn view(&self, theme: ThemeKey, system_dark: bool) -> Element<'_, PreviewMsg> {
+        let palette = palette(crate::theme::resolve(theme, system_dark));
 
         let header = row![button(text("Close").size(12))
             .on_press(PreviewMsg::Close)
             .padding([4, 8])
             .style(move |_, _| button::Style {
-                background: Some(palette.card.into()),
+                background: Some(palette.surface.into()),
                 text_color: palette.accent,
                 border: Border {
                     color: palette.border,
@@ -200,7 +200,7 @@ impl PreviewState {
                     .on_press(PreviewMsg::OpenExternal(response.url.clone()))
                     .padding([4, 8])
                     .style(move |_, _| button::Style {
-                        background: Some(palette.card.into()),
+                        background: Some(palette.surface.into()),
                         text_color: palette.accent,
                         border: Border {
                             color: palette.border,
@@ -363,7 +363,7 @@ pub fn block_element<'a>(
         .padding(8)
         .width(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(palette.card.into()),
+            background: Some(palette.surface.into()),
             border: Border {
                 color: palette.border,
                 width: 1.0,
@@ -403,7 +403,7 @@ pub fn block_element<'a>(
                 .padding(8)
                 .width(Length::Fill)
                 .style(move |_| container::Style {
-                    background: Some(palette.card.into()),
+                    background: Some(palette.surface.into()),
                     border: Border {
                         color: palette.border,
                         width: 1.0,
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn block_element_unknown_is_none() {
         let images = HashMap::new();
-        let palette = crate::theme::palette(ThemeKey::Light);
+        let palette = crate::theme::palette(ThemeKey::Paper);
 
         assert!(block_element(&block(BlockKind::Unknown), &images, palette).is_none());
         for kind in [

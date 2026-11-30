@@ -27,7 +27,6 @@ use iced::window;
 use iced::Color;
 
 use app::{App, Message, POPOVER_H, POPOVER_W};
-use theme::ThemeKey;
 use tray::TrayEvent;
 
 /// Cross-thread wake-ups from the tray icon and the single-instance socket.
@@ -86,9 +85,13 @@ fn window_settings() -> window::Settings {
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title(|_: &App| String::from("signal."))
-        .theme(|app: &App| match app.feed.theme {
-            ThemeKey::Light => iced::Theme::Light,
-            ThemeKey::Dark => iced::Theme::Dark,
+        .theme(|app: &App| {
+            let resolved = theme::resolve(app.feed.theme, app.system_dark);
+            if resolved.is_dark() {
+                iced::Theme::Dark
+            } else {
+                iced::Theme::Light
+            }
         })
         .style(|_: &App, _: &iced::Theme| iced::theme::Style {
             background_color: Color::TRANSPARENT,
