@@ -23,8 +23,9 @@ include live secrets or credentials in a report.
 
 In scope:
 
-- the native app: window handling, tray, single-instance guard, login item, and popover mask
-- API payload parsing and rendering of untrusted feed content
+- the Tauri shell: windows, tray, single-instance guard, login item, and popover mask
+- isolation of the remote feed window and its lack of Tauri IPC access
+- the local settings window and its label-gated commands
 - external URL handling and the OS opener policy
 - release artifacts and the checksums used by the Homebrew cask
 - release and Homebrew dispatch workflows
@@ -34,17 +35,19 @@ Out of scope:
 - the `signal.` web app, Cloudflare Worker, and D1 data — report those to
   [boringcode-dev/boring-signal](https://github.com/boringcode-dev/boring-signal)
 - upstream feed content and parsers
-- macOS, iced, or Homebrew vulnerabilities
+- macOS, WKWebView, or Homebrew vulnerabilities
 - the expected Gatekeeper warning for unsigned, unnotarized builds
 
 ## Security posture
 
-- There is no webview: no remote script ever executes inside the app.
-- API payloads are parsed into typed structs and rendered as text, never as
-  markup or code.
+- Remote content is untrusted: no `withGlobalTauri`, no remote-domain IPC, and no
+  capability for the feed window.
+- Only the local settings window has a capability; every native command checks
+  the invoking window label.
 - Only `http(s)` URLs are passed to the OS opener.
 - No secrets, tokens, or credentials are stored in source control or logs. The
   Homebrew dispatch token is an Actions secret.
+- Tauri capabilities are kept to the minimum needed by settings.
 - Release artifacts and Homebrew cask checksums should be verified before use.
 
 ## Disclosure timeline
