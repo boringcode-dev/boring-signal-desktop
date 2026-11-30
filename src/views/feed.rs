@@ -1,12 +1,12 @@
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
-use iced::{Border, Element, Length, Padding, Task};
+use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::{Alignment, Border, Element, Length, Padding, Task};
 use url::Url;
 
 use crate::client::{Api, ApiError, Item, ItemsQuery, ItemsResponse};
 use crate::navigation::{classify_navigation, Navigation};
 use crate::opener;
 use crate::store::{Store, StoredState};
-use crate::theme::{palette, DensityKey, Palette, ThemeKey};
+use crate::theme::{display_font, palette, DensityKey, Palette, ThemeKey};
 
 pub const PAGE_LIMIT: u16 = 12;
 const MAX_VISITED: usize = 200;
@@ -24,16 +24,33 @@ pub enum FeedStatus {
     Error,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Source(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chip {
+    All,
+    Source(String),
+}
+
 #[derive(Debug, Clone)]
 pub enum FeedMsg {
     Refresh,
     ItemsLoaded(Result<ItemsResponse, ApiError>),
     SourcesLoaded(Result<Vec<String>, ApiError>),
     SearchChanged(String),
-    ToggleSource(String),
+    SearchSubmitted,
+    ClearSearch,
+    ToggleSearch,
+    SetFilter(Filter),
     ViewMore,
     OpenPreview(String),
     OpenExternal(String),
+    OpenSettings,
 }
 
 pub struct Feed {
@@ -43,13 +60,15 @@ pub struct Feed {
     pub items: Vec<Item>,
     pub sources: Vec<String>,
     pub search: String,
-    pub active_sources: Vec<String>,
+    pub submitted_search: String,
+    pub search_open: bool,
+    pub filter: Filter,
     pub page: u32,
     pub has_next: bool,
     pub theme: ThemeKey,
     pub system_dark: bool,
     pub density: DensityKey,
-    visited: Vec<String>,
+    pub visited: Vec<String>,
     error: Option<String>,
 }
 
@@ -61,21 +80,27 @@ impl Feed {
         density: DensityKey,
         sources: Vec<String>,
     ) -> Feed {
-        let visited = store.load().visited;
+        let stored = store.load();
+        let filter = match sources.first() {
+            Some(source) => Filter::Source(source.clone()),
+            None => Filter::All,
+        };
         Feed {
             api,
             store,
             status: FeedStatus::Loading,
             items: Vec::new(),
-            sources: sources.clone(),
+            sources,
             search: String::new(),
-            active_sources: sources,
+            submitted_search: String::new(),
+            search_open: false,
+            filter,
             page: 0,
             has_next: false,
             theme,
             system_dark: false,
             density,
-            visited,
+            visited: stored.visited,
             error: None,
         }
     }
@@ -91,8 +116,8 @@ impl Feed {
                     self.api.sources().map(FeedMsg::SourcesLoaded),
                 ])
             }
-            FeedMsg::ToggleSource(source) => {
-                self.active_sources = toggled_sources(&self.active_sources, &source);
+            FeedMsg::SetFilter(filter) => {
+                self.filter = filter;
                 self.persist();
                 self.status = FeedStatus::Loading;
                 self.page = 0;
@@ -101,10 +126,27 @@ impl Feed {
             }
             FeedMsg::SearchChanged(value) => {
                 self.search = value;
+                Task::none()
+            }
+            FeedMsg::SearchSubmitted => {
+                self.submitted_search = self.search.trim().to_string();
+                self.search_open = self.search_open && self.submitted_search.is_empty();
                 self.status = FeedStatus::Loading;
                 self.page = 0;
                 self.error = None;
                 self.load_page()
+            }
+            FeedMsg::ClearSearch => {
+                self.search.clear();
+                self.submitted_search.clear();
+                self.status = FeedStatus::Loading;
+                self.page = 0;
+                self.error = None;
+                self.load_page()
+            }
+            FeedMsg::ToggleSearch => {
+                self.search_open = !self.search_open;
+                Task::none()
             }
             FeedMsg::ViewMore => {
                 if !self.has_next || self.status == FeedStatus::Loading {
@@ -118,7 +160,11 @@ impl Feed {
                 match result {
                     Ok(response) => {
                         if self.page == 0
-                            && !response_matches(&response, &self.search, &self.active_sources)
+                            && !response_matches(
+                                &response,
+                                &self.submitted_search,
+                                &self.filter_sources(),
+                            )
                         {
                             return Task::none();
                         }
@@ -135,7 +181,7 @@ impl Feed {
             FeedMsg::SourcesLoaded(result) => {
                 if let Ok(sources) = result {
                     if !sources.is_empty() {
-                        self.sources = merged_sources(sources, &self.active_sources);
+                        self.sources = merged_sources(sources, &self.filter_sources());
                     }
                 }
                 Task::none()
@@ -153,40 +199,30 @@ impl Feed {
                 }
                 Task::none()
             }
+            FeedMsg::OpenSettings => Task::none(),
         }
     }
 
     pub fn view(&self) -> Element<'_, FeedMsg> {
         let palette = palette(crate::theme::resolve(self.theme, self.system_dark));
 
-        let mut content = column![].spacing(10);
-
-        if !self.sources.is_empty() {
-            let mut chips = row![].spacing(6);
-            for source in &self.sources {
-                chips = chips.push(self.chip(source, palette));
-            }
-            content = content.push(chips);
-        }
-
-        content = content.push(
-            text_input("Search", &self.search)
-                .on_input(FeedMsg::SearchChanged)
-                .padding(8),
-        );
+        let mut content = column![]
+            .spacing(8)
+            .push(self.header(palette))
+            .push(hairline(palette))
+            .push(self.controls(palette));
 
         content = content.push(scrollable(self.list(palette)).height(Length::Fill));
 
         if self.has_next {
             content = content.push(
-                button(text("View more").size(13))
+                button(text("View more").size(13).font(display_font()))
                     .on_press(FeedMsg::ViewMore)
                     .width(Length::Fill)
                     .padding(8)
                     .style(move |_, _| button::Style {
-                        background: Some(palette.surface.into()),
+                        background: None,
                         text_color: palette.accent,
-                        border: card_border(palette),
                         ..button::Style::default()
                     }),
             );
@@ -209,15 +245,118 @@ impl Feed {
             .into()
     }
 
+    fn header(&self, palette: Palette) -> Element<'_, FeedMsg> {
+        row![
+            row![
+                text("signal")
+                    .font(display_font())
+                    .size(23)
+                    .color(palette.text),
+                text(".")
+                    .font(display_font())
+                    .size(23)
+                    .color(palette.accent),
+            ],
+            Space::new().width(Length::Fill),
+            small_button("↻", FeedMsg::Refresh, palette),
+            small_button("⚙", FeedMsg::OpenSettings, palette),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    fn controls(&self, palette: Palette) -> Element<'_, FeedMsg> {
+        if self.search_open {
+            let mut field = row![
+                text_input("Search title, summary, author, host", &self.search)
+                    .on_input(FeedMsg::SearchChanged)
+                    .on_submit(FeedMsg::SearchSubmitted)
+                    .padding(8)
+                    .width(Length::Fill)
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center);
+
+            if !self.search.is_empty() {
+                field = field.push(small_button("Clear", FeedMsg::ClearSearch, palette));
+            }
+            field = field.push(small_button("Done", FeedMsg::ToggleSearch, palette));
+
+            return field.into();
+        }
+
+        let mut chips = row![].spacing(4).align_y(Alignment::Center);
+        chips = chips.push(self.chip(Chip::All, palette));
+        for source in &self.sources {
+            chips = chips.push(self.chip(Chip::Source(source.clone()), palette));
+        }
+
+        row![
+            chips,
+            Space::new().width(Length::Fill),
+            small_button("Search", FeedMsg::ToggleSearch, palette),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    fn chip(&self, chip: Chip, palette: Palette) -> Element<'_, FeedMsg> {
+        let active = match (&chip, &self.filter) {
+            (Chip::All, Filter::All) => true,
+            (Chip::Source(source), Filter::Source(active)) => source == active,
+            _ => false,
+        };
+        let label = match &chip {
+            Chip::All => "ALL".to_string(),
+            Chip::Source(source) => {
+                let mark = source_mark(source);
+                if mark.is_empty() {
+                    source.to_uppercase()
+                } else {
+                    mark
+                }
+            }
+        };
+        let next = filter_for_chip(&self.filter, &chip);
+
+        button(
+            text(label)
+                .size(10)
+                .font(iced::Font::MONOSPACE)
+                .color(if active {
+                    palette.accent
+                } else {
+                    palette.muted
+                }),
+        )
+        .on_press(FeedMsg::SetFilter(next))
+        .padding([5, 7])
+        .style(move |_, _| button::Style {
+            background: if active {
+                Some(palette.accent_soft.into())
+            } else {
+                None
+            },
+            text_color: palette.muted,
+            ..button::Style::default()
+        })
+        .into()
+    }
+
     fn list(&self, palette: Palette) -> Element<'_, FeedMsg> {
         match self.status {
             FeedStatus::Loading if self.items.is_empty() => {
-                text("Loading…").color(palette.muted).into()
+                column![text("Loading…").size(12).color(palette.muted),]
+                    .spacing(6)
+                    .into()
             }
             FeedStatus::Error => column![
                 text(self.error.as_deref().unwrap_or("Couldn't load the feed."))
+                    .size(12)
                     .color(palette.muted),
-                button(text("Retry").size(13))
+                button(text("Retry").size(12))
                     .on_press(FeedMsg::Refresh)
                     .padding(8)
                     .style(move |_, _| button::Style {
@@ -229,7 +368,9 @@ impl Feed {
             ]
             .spacing(8)
             .into(),
-            _ if self.items.is_empty() => text("Nothing here.").color(palette.muted).into(),
+            _ if self.items.is_empty() => {
+                text("Nothing here.").size(12).color(palette.muted).into()
+            }
             _ => {
                 let mut cards = column![].spacing(6);
                 for item in &self.items {
@@ -246,7 +387,10 @@ impl Feed {
             DensityKey::Compact => 8,
         };
         let mut body = column![
-            text(&item.title).size(14).color(palette.text),
+            text(&item.title)
+                .size(14)
+                .font(display_font())
+                .color(palette.text),
             text(&item.brief).size(12).color(palette.muted),
             text(&item.host).size(11).color(palette.muted),
         ]
@@ -272,14 +416,11 @@ impl Feed {
             .style(move |_, status| {
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
-                    background: Some(
-                        if hovered {
-                            palette.surface_raised
-                        } else {
-                            palette.surface
-                        }
-                        .into(),
-                    ),
+                    background: if hovered {
+                        Some(palette.surface_raised.into())
+                    } else {
+                        Some(palette.surface.into())
+                    },
                     text_color: palette.text,
                     border: card_border(palette),
                     ..button::Style::default()
@@ -288,44 +429,22 @@ impl Feed {
             .into()
     }
 
-    fn chip<'a>(&self, source: &'a str, palette: Palette) -> Element<'a, FeedMsg> {
-        let active = self.active_sources.iter().any(|value| value == source);
-        button(
-            text(source)
-                .size(11)
-                .color(if active { palette.bg } else { palette.muted }),
-        )
-        .on_press(FeedMsg::ToggleSource(source.to_string()))
-        .padding([4, 8])
-        .style(move |_, _| button::Style {
-            background: Some(
-                if active {
-                    palette.accent
-                } else {
-                    palette.surface
-                }
-                .into(),
-            ),
-            text_color: palette.text,
-            border: Border {
-                color: palette.border,
-                width: 1.0,
-                radius: 999.0.into(),
-            },
-            ..button::Style::default()
-        })
-        .into()
-    }
-
     fn load_page(&self) -> Task<FeedMsg> {
         self.api
             .items(items_query(
-                &self.search,
-                &self.active_sources,
+                &self.submitted_search,
+                &self.filter_sources(),
                 self.page,
                 PAGE_LIMIT,
             ))
             .map(FeedMsg::ItemsLoaded)
+    }
+
+    fn filter_sources(&self) -> Vec<String> {
+        match &self.filter {
+            Filter::All => Vec::new(),
+            Filter::Source(source) => vec![source.clone()],
+        }
     }
 
     fn is_openable(&self, url: &str) -> bool {
@@ -359,13 +478,46 @@ impl Feed {
         let state = StoredState {
             theme: self.theme,
             density: self.density,
-            sources: self.active_sources.clone(),
+            sources: self.filter_sources(),
             visited: self.visited.clone(),
         };
         if let Err(error) = self.store.save(&state) {
             eprintln!("failed to save state: {error}");
         }
     }
+}
+
+fn small_button(
+    label: &'static str,
+    message: FeedMsg,
+    palette: Palette,
+) -> Element<'static, FeedMsg> {
+    button(text(label).size(12).color(palette.muted))
+        .on_press(message)
+        .padding([4, 7])
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: if hovered {
+                    Some(palette.accent_soft.into())
+                } else {
+                    None
+                },
+                text_color: if hovered { palette.text } else { palette.muted },
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
+fn hairline(palette: Palette) -> Element<'static, FeedMsg> {
+    container(Space::new().height(Length::Fixed(1.0)))
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(palette.border.into()),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 fn card_border(palette: Palette) -> Border {
@@ -376,13 +528,23 @@ fn card_border(palette: Palette) -> Border {
     }
 }
 
-pub fn merged_sources(mut available: Vec<String>, active: &[String]) -> Vec<String> {
-    for source in active {
-        if !available.iter().any(|value| value == source) {
-            available.push(source.clone());
-        }
+pub fn filter_for_chip(current: &Filter, chip: &Chip) -> Filter {
+    match chip {
+        Chip::All => Filter::All,
+        Chip::Source(source) => match current {
+            Filter::Source(active) if active == source => Filter::All,
+            _ => Filter::Source(source.clone()),
+        },
     }
-    available
+}
+
+pub fn source_mark(source: &str) -> String {
+    match source {
+        "hackernews" => "HN".to_string(),
+        "github" => "GH".to_string(),
+        "huggingface" => "HF".to_string(),
+        other => other.chars().take(2).collect::<String>().to_uppercase(),
+    }
 }
 
 pub fn response_matches(response: &ItemsResponse, search: &str, sources: &[String]) -> bool {
@@ -401,6 +563,15 @@ pub fn response_matches(response: &ItemsResponse, search: &str, sources: &[Strin
     query_matches && echoed_sources == requested
 }
 
+pub fn merged_sources(mut available: Vec<String>, active: &[String]) -> Vec<String> {
+    for source in active {
+        if !available.iter().any(|value| value == source) {
+            available.push(source.clone());
+        }
+    }
+    available
+}
+
 pub fn items_query(search: &str, sources: &[String], page: u32, limit: u16) -> ItemsQuery {
     ItemsQuery {
         source: None,
@@ -413,16 +584,6 @@ pub fn items_query(search: &str, sources: &[String], page: u32, limit: u16) -> I
         limit,
         offset: page * u32::from(limit),
     }
-}
-
-pub fn toggled_sources(current: &[String], source: &str) -> Vec<String> {
-    let mut sources = current.to_vec();
-    if let Some(position) = sources.iter().position(|value| value == source) {
-        sources.remove(position);
-    } else {
-        sources.push(source.to_string());
-    }
-    sources
 }
 
 pub fn merge_items(items: &mut Vec<Item>, response: ItemsResponse, page: u32) -> FeedStatus {
@@ -470,33 +631,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn items_query_builds_paged_query() {
-        let first = items_query("", &[], 0, PAGE_LIMIT);
-        assert_eq!(first.offset, 0);
-        assert!(first.q.is_none());
-
-        let second = items_query("", &["hn".to_string()], 2, PAGE_LIMIT);
-        assert_eq!(second.offset, 24);
-        assert_eq!(second.sources, vec!["hn".to_string()]);
-        assert_eq!(second.limit, 12);
-
-        let searched = items_query("rust", &[], 0, PAGE_LIMIT);
-        assert_eq!(searched.q.as_deref(), Some("rust"));
-    }
-
-    #[test]
-    fn toggled_sources_adds_then_removes() {
-        assert_eq!(
-            toggled_sources(&["hn".to_string()], "lobsters"),
-            vec!["hn".to_string(), "lobsters".to_string()]
-        );
-        assert_eq!(
-            toggled_sources(&["hn".to_string(), "lobsters".to_string()], "hn"),
-            vec!["lobsters".to_string()]
-        );
-    }
-
     fn store_dir(name: &str) -> std::path::PathBuf {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -519,11 +653,47 @@ mod tests {
     }
 
     #[test]
+    fn source_chip_toggles_back_to_all() {
+        assert_eq!(
+            filter_for_chip(&Filter::All, &Chip::Source("github".to_string())),
+            Filter::Source("github".to_string())
+        );
+        assert_eq!(
+            filter_for_chip(
+                &Filter::Source("github".to_string()),
+                &Chip::Source("github".to_string())
+            ),
+            Filter::All
+        );
+        assert_eq!(
+            filter_for_chip(
+                &Filter::Source("github".to_string()),
+                &Chip::Source("hackernews".to_string())
+            ),
+            Filter::Source("hackernews".to_string())
+        );
+        assert_eq!(
+            filter_for_chip(&Filter::Source("github".to_string()), &Chip::All),
+            Filter::All
+        );
+    }
+
+    #[test]
+    fn source_marks_cover_known_sources_and_fall_back() {
+        assert_eq!(source_mark("hackernews"), "HN");
+        assert_eq!(source_mark("github"), "GH");
+        assert_eq!(source_mark("huggingface"), "HF");
+        assert_eq!(source_mark("lobsters"), "LO");
+    }
+
+    #[test]
     fn new_feed_restores_saved_source_filters() {
         let dir = store_dir("filters");
         let feed = feed_at(&dir.join("state.json"), vec!["hackernews".to_string()]);
 
-        assert_eq!(feed.active_sources, vec!["hackernews".to_string()]);
+        assert_eq!(feed.filter, Filter::Source("hackernews".to_string()));
+        assert!(feed.search.is_empty());
+        assert!(!feed.search_open);
 
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -536,7 +706,7 @@ mod tests {
 
         feed.set_theme(ThemeKey::Ink);
         feed.set_density(DensityKey::Compact);
-        let _ = feed.update(FeedMsg::ToggleSource("github".to_string()));
+        let _ = feed.update(FeedMsg::SetFilter(Filter::Source("github".to_string())));
 
         let stored = Store::at(path).load();
         assert_eq!(stored.theme, ThemeKey::Ink);
@@ -564,6 +734,19 @@ mod tests {
     }
 
     #[test]
+    fn stale_search_responses_are_ignored() {
+        let mut older = response(4, false);
+        older.query = Some("sud".to_string());
+        assert!(!response_matches(&older, "sudoku", &[]));
+        assert!(response_matches(&older, "sud", &[]));
+
+        let mut unfiltered = response(12, true);
+        unfiltered.query = Some(String::new());
+        assert!(response_matches(&unfiltered, "", &[]));
+        assert!(!response_matches(&unfiltered, "rust", &[]));
+    }
+
+    #[test]
     fn merged_sources_keeps_active_chips() {
         let merged = merged_sources(
             vec!["hackernews".to_string(), "github".to_string()],
@@ -580,16 +763,18 @@ mod tests {
     }
 
     #[test]
-    fn stale_search_responses_are_ignored() {
-        let mut older = response(4, false);
-        older.query = Some("sud".to_string());
-        assert!(!response_matches(&older, "sudoku", &[]));
-        assert!(response_matches(&older, "sud", &[]));
+    fn items_query_builds_paged_query() {
+        let first = items_query("", &[], 0, PAGE_LIMIT);
+        assert_eq!(first.offset, 0);
+        assert!(first.q.is_none());
 
-        let mut unfiltered = response(12, true);
-        unfiltered.query = Some(String::new());
-        assert!(response_matches(&unfiltered, "", &[]));
-        assert!(!response_matches(&unfiltered, "rust", &[]));
+        let second = items_query("", &["hn".to_string()], 2, PAGE_LIMIT);
+        assert_eq!(second.offset, 24);
+        assert_eq!(second.sources, vec!["hn".to_string()]);
+        assert_eq!(second.limit, 12);
+
+        let searched = items_query("rust", &[], 0, PAGE_LIMIT);
+        assert_eq!(searched.q.as_deref(), Some("rust"));
     }
 
     #[test]

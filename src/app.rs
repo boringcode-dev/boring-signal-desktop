@@ -160,6 +160,9 @@ impl App {
         let mut extra = Task::none();
 
         match message {
+            Message::Feed(FeedMsg::OpenSettings) => {
+                return self.show_settings();
+            }
             Message::Feed(FeedMsg::OpenPreview(url)) => {
                 let record = self
                     .feed
@@ -285,6 +288,23 @@ impl App {
         }
     }
 
+    fn show_settings(&mut self) -> Task<Message> {
+        self.window.view = View::Settings;
+        self.window.visible = true;
+        let window_task = self.apply(WindowAction::Show(View::Settings));
+        Task::batch([
+            window_task,
+            Task::future(async {
+                Message::Settings(SettingsMsg::LoginItemResult(
+                    platform::login_status().map_err(|error| error.to_string()),
+                ))
+            }),
+            self.api
+                .version()
+                .map(|result| Message::Settings(SettingsMsg::VersionLoaded(result))),
+        ])
+    }
+
     fn open_preview(&mut self, url: String) -> Task<Message> {
         let mut preview = PreviewState::new(self.api.clone());
         let task = preview.open(url);
@@ -305,11 +325,11 @@ impl App {
             self.preview = None;
             return Task::none();
         }
-        if !self.feed.search.is_empty() {
-            return self
-                .feed
-                .update(FeedMsg::SearchChanged(String::new()))
-                .map(Message::Feed);
+        if self.feed.search_open {
+            return self.feed.update(FeedMsg::ToggleSearch).map(Message::Feed);
+        }
+        if !self.feed.search.is_empty() || !self.feed.submitted_search.is_empty() {
+            return self.feed.update(FeedMsg::ClearSearch).map(Message::Feed);
         }
         if self.window.visible {
             self.window.visible = false;

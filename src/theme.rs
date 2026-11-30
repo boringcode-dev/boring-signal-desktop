@@ -72,6 +72,14 @@ impl<'de> Deserialize<'de> for ThemeKey {
     }
 }
 
+pub fn display_font() -> iced::Font {
+    iced::Font {
+        family: iced::font::Family::Serif,
+        weight: iced::font::Weight::Semibold,
+        ..iced::Font::DEFAULT
+    }
+}
+
 pub fn resolve(preference: ThemeKey, system_dark: bool) -> ThemeKey {
     match preference {
         ThemeKey::Auto => {
