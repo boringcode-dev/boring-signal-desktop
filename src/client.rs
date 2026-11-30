@@ -270,8 +270,8 @@ impl Api {
             if let Some(source) = &query.source {
                 pairs.append_pair("source", source);
             }
-            for source in &query.sources {
-                pairs.append_pair("sources", source);
+            if !query.sources.is_empty() {
+                pairs.append_pair("sources", &query.sources.join(","));
             }
             if let Some(q) = &query.q {
                 if !q.is_empty() {
@@ -641,7 +641,8 @@ mod tests {
             .collect();
 
         assert!(pairs.contains(&("q".to_string(), "rust".to_string())));
-        assert_eq!(pairs.iter().filter(|(key, _)| key == "sources").count(), 2);
+        assert_eq!(pairs.iter().filter(|(key, _)| key == "sources").count(), 1);
+        assert!(pairs.contains(&("sources".to_string(), "hn,lobsters".to_string())));
         assert!(pairs.contains(&("limit".to_string(), "12".to_string())));
         assert!(pairs.contains(&("offset".to_string(), "12".to_string())));
         assert!(!pairs.iter().any(|(key, _)| key == "source"));

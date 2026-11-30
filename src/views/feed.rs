@@ -60,6 +60,7 @@ pub enum FeedMsg {
     OpenExternal(String),
     OpenSettings,
     ToggleBookmark(String),
+    ToggleSourceEnabled(String),
     PersonalizeLoaded(Result<PersonalizeResponse, ApiError>),
 }
 
@@ -82,6 +83,9 @@ pub struct Feed {
     pub bookmarks: Vec<Bookmark>,
     pub bookmarks_enabled: bool,
     pub interests: Vec<String>,
+    pub enabled_sources: Vec<String>,
+    pub article_preview: bool,
+    pub mermaid: bool,
     pub caption: Option<&'static str>,
     error: Option<String>,
 }
@@ -95,10 +99,13 @@ impl Feed {
         sources: Vec<String>,
     ) -> Feed {
         let stored = store.load();
-        let filter = match sources.first() {
-            Some(source) => Filter::Source(source.clone()),
-            None => Filter::All,
-        };
+        let filter = reconcile_filter(
+            &match sources.first() {
+                Some(source) => Filter::Source(source.clone()),
+                None => Filter::All,
+            },
+            &stored.enabled_sources,
+        );
         Feed {
             api,
             store,
@@ -118,6 +125,9 @@ impl Feed {
             bookmarks: stored.bookmarks,
             bookmarks_enabled: stored.bookmarks_enabled,
             interests: stored.interests.clone(),
+            enabled_sources: stored.enabled_sources,
+            article_preview: stored.article_preview,
+            mermaid: stored.mermaid,
             caption: None,
             error: None,
         }
@@ -212,6 +222,11 @@ impl Feed {
                 if let Ok(sources) = result {
                     if !sources.is_empty() {
                         self.sources = merged_sources(sources, &self.filter_sources());
+                        if !self.enabled_sources.is_empty() {
+                            self.status = FeedStatus::Loading;
+                            self.page = 0;
+                            return self.load_page();
+                        }
                     }
                 }
                 Task::none()
@@ -257,6 +272,16 @@ impl Feed {
             FeedMsg::ToggleBookmark(url) => {
                 self.toggle_bookmark_for(&url);
                 Task::none()
+            }
+            FeedMsg::ToggleSourceEnabled(source) => {
+                toggle_enabled_source(&mut self.enabled_sources, &source, &self.sources);
+                self.filter = reconcile_filter(&self.filter, &self.enabled_sources);
+                self.persist();
+                self.status = FeedStatus::Loading;
+                self.page = 0;
+                self.error = None;
+                self.caption = None;
+                self.load_page()
             }
         }
     }
@@ -351,7 +376,9 @@ impl Feed {
         let mut chips = row![].spacing(4).align_y(Alignment::Center);
         chips = chips.push(self.chip(Chip::All, palette));
         for source in &self.sources {
-            chips = chips.push(self.chip(Chip::Source(source.clone()), palette));
+            if self.enabled_sources.is_empty() || self.enabled_sources.contains(source) {
+                chips = chips.push(self.chip(Chip::Source(source.clone()), palette));
+            }
         }
         if self.bookmarks_enabled {
             chips = chips.push(self.chip(Chip::Saved, palette));
@@ -652,10 +679,7 @@ impl Feed {
     }
 
     fn filter_sources(&self) -> Vec<String> {
-        match &self.filter {
-            Filter::All | Filter::Saved | Filter::ForYou => Vec::new(),
-            Filter::Source(source) => vec![source.clone()],
-        }
+        request_sources(&self.filter, &self.enabled_sources, &self.sources)
     }
 
     fn is_openable(&self, url: &str) -> bool {
@@ -688,6 +712,28 @@ impl Feed {
         }
     }
 
+    pub fn set_article_preview(&mut self, enabled: bool) {
+        self.article_preview = enabled;
+        self.persist();
+    }
+
+    pub fn set_mermaid(&mut self, enabled: bool) {
+        self.mermaid = enabled;
+        self.persist();
+    }
+
+    pub fn set_bookmarks_enabled(&mut self, enabled: bool) -> Task<FeedMsg> {
+        self.bookmarks_enabled = enabled;
+        self.persist();
+        if !enabled && self.filter == Filter::Saved {
+            self.filter = Filter::All;
+            self.status = FeedStatus::Loading;
+            self.page = 0;
+            return self.load_page();
+        }
+        Task::none()
+    }
+
     pub fn set_interests(&mut self, interests: Vec<String>) {
         self.interests = interests;
         self.persist();
@@ -718,9 +764,10 @@ impl Feed {
             visited: self.visited.clone(),
             bookmarks: self.bookmarks.clone(),
             bookmarks_enabled: self.bookmarks_enabled,
-            article_preview: true,
-            mermaid: true,
+            article_preview: self.article_preview,
+            mermaid: self.mermaid,
             interests: self.interests.clone(),
+            enabled_sources: self.enabled_sources.clone(),
         };
         if let Err(error) = self.store.save(&state) {
             eprintln!("failed to save state: {error}");
@@ -839,6 +886,48 @@ pub fn filter_for_chip(current: &Filter, chip: &Chip) -> Filter {
         },
         Chip::Saved => Filter::Saved,
         Chip::ForYou => Filter::ForYou,
+    }
+}
+
+pub fn reconcile_filter(filter: &Filter, enabled: &[String]) -> Filter {
+    match filter {
+        Filter::Source(source) if !enabled.is_empty() && !enabled.contains(source) => Filter::All,
+        other => other.clone(),
+    }
+}
+
+pub fn request_sources(filter: &Filter, enabled: &[String], available: &[String]) -> Vec<String> {
+    match filter {
+        Filter::Source(source) => vec![source.clone()],
+        Filter::All | Filter::ForYou | Filter::Saved => {
+            if !enabled.is_empty() && enabled.len() < available.len() {
+                enabled.to_vec()
+            } else {
+                Vec::new()
+            }
+        }
+    }
+}
+
+pub fn toggle_enabled_source(enabled: &mut Vec<String>, source: &str, available: &[String]) {
+    if enabled.is_empty() {
+        // An empty set means "all"; toggling one off enables the rest.
+        *enabled = available
+            .iter()
+            .filter(|entry| entry.as_str() != source)
+            .cloned()
+            .collect();
+        return;
+    }
+
+    if let Some(position) = enabled.iter().position(|entry| entry == source) {
+        enabled.remove(position);
+    } else {
+        enabled.push(source.to_string());
+    }
+
+    if enabled.len() >= available.len() {
+        enabled.clear();
     }
 }
 
@@ -1023,6 +1112,58 @@ mod tests {
     #[test]
     fn skeleton_loading_reserves_six_rows() {
         assert_eq!(SKELETON_ROWS, 6);
+    }
+
+    #[test]
+    fn a_filter_on_a_disabled_source_falls_back_to_all() {
+        let enabled = ["hackernews".to_string(), "github".to_string()];
+        assert_eq!(
+            reconcile_filter(&Filter::Source("huggingface".to_string()), &enabled),
+            Filter::All
+        );
+        assert_eq!(
+            reconcile_filter(&Filter::Source("github".to_string()), &enabled),
+            Filter::Source("github".to_string())
+        );
+        assert_eq!(
+            reconcile_filter(&Filter::Source("github".to_string()), &[]),
+            Filter::Source("github".to_string())
+        );
+    }
+
+    #[test]
+    fn toggling_a_source_maintains_the_enabled_set() {
+        let available = ["hn".to_string(), "gh".to_string(), "hf".to_string()];
+        let mut enabled = Vec::new();
+
+        toggle_enabled_source(&mut enabled, "hf", &available);
+        assert_eq!(enabled, vec!["hn".to_string(), "gh".to_string()]);
+
+        toggle_enabled_source(&mut enabled, "hf", &available);
+        assert!(enabled.is_empty());
+
+        toggle_enabled_source(&mut enabled, "gh", &available);
+        assert_eq!(enabled, vec!["hn".to_string(), "hf".to_string()]);
+    }
+
+    #[test]
+    fn request_sources_respects_filter_and_enabled_set() {
+        let available = ["hackernews".to_string(), "github".to_string()];
+        assert_eq!(
+            request_sources(&Filter::Source("github".to_string()), &[], &available),
+            vec!["github".to_string()]
+        );
+        assert!(request_sources(&Filter::All, &[], &available).is_empty());
+        assert_eq!(
+            request_sources(&Filter::All, &["github".to_string()], &available),
+            vec!["github".to_string()]
+        );
+        assert!(request_sources(
+            &Filter::All,
+            &["hackernews".to_string(), "github".to_string()],
+            &available
+        )
+        .is_empty());
     }
 
     #[test]

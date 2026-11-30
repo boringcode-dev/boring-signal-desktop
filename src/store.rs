@@ -57,6 +57,8 @@ pub struct StoredState {
     pub mermaid: bool,
     #[serde(default)]
     pub interests: Vec<String>,
+    #[serde(default)]
+    pub enabled_sources: Vec<String>,
 }
 
 impl Default for StoredState {
@@ -71,6 +73,7 @@ impl Default for StoredState {
             article_preview: true,
             mermaid: true,
             interests: Vec::new(),
+            enabled_sources: Vec::new(),
         }
     }
 }

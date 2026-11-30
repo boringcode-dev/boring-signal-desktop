@@ -167,6 +167,12 @@ impl App {
                 return self.show_settings();
             }
             Message::Feed(FeedMsg::OpenPreview(url)) => {
+                if !self.feed.article_preview {
+                    return self
+                        .feed
+                        .update(FeedMsg::OpenExternal(url))
+                        .map(Message::Feed);
+                }
                 let record = self
                     .feed
                     .update(FeedMsg::OpenPreview(url.clone()))
@@ -194,27 +200,42 @@ impl App {
                 }
                 return Task::none();
             }
-            Message::Settings(SettingsMsg::SetTheme(theme)) => {
-                self.feed.set_theme(theme);
-                return Task::none();
-            }
-            Message::Settings(SettingsMsg::SetDensity(density)) => {
-                self.feed.set_density(density);
-                return Task::none();
-            }
-            Message::Settings(SettingsMsg::SaveInterests) => {
-                let interests =
-                    crate::views::settings::parse_interests(&self.settings.interests_text);
-                self.settings.interests = interests.clone();
-                self.feed.set_interests(interests);
-                return Task::none();
-            }
             Message::Settings(SettingsMsg::Quit) => return iced::exit(),
             Message::Settings(settings_message) => {
-                return self
+                let internal = self
                     .settings
-                    .update(settings_message)
+                    .update(settings_message.clone())
                     .map(Message::Settings);
+                match settings_message {
+                    SettingsMsg::SetTheme(theme) => self.feed.set_theme(theme),
+                    SettingsMsg::SetDensity(density) => self.feed.set_density(density),
+                    SettingsMsg::SetArticlePreview(enabled) => {
+                        self.feed.set_article_preview(enabled)
+                    }
+                    SettingsMsg::SetMermaid(enabled) => self.feed.set_mermaid(enabled),
+                    SettingsMsg::SetBookmarks(enabled) => {
+                        return Task::batch([
+                            internal,
+                            self.feed.set_bookmarks_enabled(enabled).map(Message::Feed),
+                        ]);
+                    }
+                    SettingsMsg::ToggleSourceEnabled(source) => {
+                        let task = self
+                            .feed
+                            .update(FeedMsg::ToggleSourceEnabled(source))
+                            .map(Message::Feed);
+                        self.settings.enabled_sources = self.feed.enabled_sources.clone();
+                        return Task::batch([internal, task]);
+                    }
+                    SettingsMsg::SaveInterests => {
+                        let interests =
+                            crate::views::settings::parse_interests(&self.settings.interests_text);
+                        self.settings.interests = interests.clone();
+                        self.feed.set_interests(interests);
+                    }
+                    _ => {}
+                }
+                return internal;
             }
             Message::Key(event) => return self.on_key(event),
             Message::SystemTheme(mode) => {
@@ -306,6 +327,12 @@ impl App {
     }
 
     fn show_settings(&mut self) -> Task<Message> {
+        self.settings.sources = self.feed.sources.clone();
+        self.settings.enabled_sources = self.feed.enabled_sources.clone();
+        self.settings.bookmarks_enabled = self.feed.bookmarks_enabled;
+        self.settings.article_preview = self.feed.article_preview;
+        self.settings.mermaid = self.feed.mermaid;
+        self.settings.interests = self.feed.interests.clone();
         self.window.view = View::Settings;
         self.window.visible = true;
         let window_task = self.apply(WindowAction::Show(View::Settings));
