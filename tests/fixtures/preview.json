@@ -1,0 +1,132 @@
+{
+    "url": "https://cyrusjavan.com/posts/solving-with-uniqueness/",
+    "title": "Sudoku's Hidden Rule",
+    "site_name": "Cyrus Javan",
+    "byline": null,
+    "published_at": "2026-11-29T00:00:00.000Z",
+    "reading_minutes": 4,
+    "blocks": [
+        {
+            "type": "paragraph",
+            "text": "The sudoku folk are not one without controversy. There is an unstated rule that can push us to the solution of a puzzle without necessarily only using the stated basic sudoku rules. Some find the use of an unstated rule a bit distasteful or at least against the spirit of the solve."
+        },
+        {
+            "type": "paragraph",
+            "text": "Given I am just someone who likes to have something to do on my phone instead of consuming content. I like to use every advantage I can within reason while not robbing myself of the experience."
+        },
+        {
+            "type": "paragraph",
+            "segments": [
+                {
+                    "text": "I\u2019m talking about "
+                },
+                {
+                    "text": "uniqueness",
+                    "strong": true
+                },
+                {
+                    "text": ". Deadly Patterns. Unique Rectangles. Universal Graves. The unstated rule that makes a sudoku \u201cvalid\u201d [0]. "
+                },
+                {
+                    "text": "\u201cThis puzzle has exactly one solution.\u201d",
+                    "strong": true
+                }
+            ]
+        },
+        {
+            "type": "paragraph",
+            "text": "There are solving techniques that arise from the assumption of validity, that to me do not muddle the solving experience and are very logically interesting to my brain."
+        },
+        {
+            "type": "heading",
+            "text": "Unique Rectangles"
+        },
+        {
+            "type": "paragraph",
+            "text": "The most common technique is a \u201cunique rectangle\u201d which is a form of \u201cdeadly pattern\u201d. A \u201cdeadly pattern\u201d is a pattern in the puzzle that would mean this puzzle has more than one solution. If we assume the puzzle is valid, then we can also assume that no deadly pattern can ever exist in the puzzle since it has one and only one solution."
+        },
+        {
+            "type": "paragraph",
+            "text": "Look at this snippet of a sudoku grid, in the four notated cells we will assume there are only two possible options for values in the cells, either a 2 or 3."
+        },
+        {
+            "type": "paragraph",
+            "text": "This arrangement is considered \u201cdeadly\u201d because it allows for two different possible solutions.  Solution 1"
+        },
+        {
+            "type": "paragraph",
+            "text": "Thus we know that this would never actually appear in a valid sudoku, if it does then our notation is probably wrong. However, what might appear is something like this."
+        },
+        {
+            "type": "paragraph",
+            "text": "In this case we have an almost deadly pattern, the only thing saving us is the possibility of a 1 in the top left. So, since we know we cannot have a deadly pattern we must use the 1."
+        },
+        {
+            "type": "heading",
+            "text": "Bivalue Universal Graves"
+        },
+        {
+            "type": "paragraph",
+            "text": "Let\u2019s look at one more deadly pattern."
+        },
+        {
+            "type": "paragraph",
+            "text": "For example\u2019s sake, let\u2019s assume the rest of the grid is filled in correctly and these cells are the only ones left not filled in. We can see that every single open cell has exactly 2 possible options. This means that there are now exactly two solutions to the puzzle, for any given cell, pick an option and the rest of the puzzle will fill in. Pick the other option and you will get a different solution."
+        },
+        {
+            "type": "paragraph",
+            "text": "Since each cell has two possible values this is known as a Bivalue Universal Grave or BUG."
+        },
+        {
+            "type": "paragraph",
+            "text": "Thus, again like in the unique rectangle, since the puzzle we are solving is valid, we will never see this pattern. Instead we will see another almost deadly pattern."
+        },
+        {
+            "type": "paragraph",
+            "text": "The only difference here is that a single cell has three options instead of two, breaking us out of the bivalue grave. To avoid the BUG, we the value of the cell must equal the value that was we added to avoid the bug in this case a 3. There is a more logical deduction path to determine which of the three values is correct as well [1]."
+        },
+        {
+            "type": "heading",
+            "text": "Wrap It Up"
+        },
+        {
+            "type": "paragraph",
+            "text": "I think the above techniques are very logically interesting and using them does not feel like it is taking anything away from my solving experience, so I use them whenever I can. I hope these may have been interesting to you as well. If you\u2019d like to try applying these techniques and others try the iOS app \u201c:) Sudoku +\u201d by Enjoy Sudoku [2]. Choose the \u201cAnnoying\u201d or \u201cDevious\u201d difficulty setting to see some of these techniques in action."
+        },
+        {
+            "type": "paragraph",
+            "segments": [
+                {
+                    "text": "If you\u2019d just like to have a good time watching someone solve clever sudoku puzzle, check out "
+                },
+                {
+                    "text": "Cracking the Cryptic",
+                    "href": "https://www.youtube.com/@CrackingTheCryptic"
+                },
+                {
+                    "text": " on YouTube."
+                }
+            ]
+        },
+        {
+            "type": "heading",
+            "text": "References"
+        },
+        {
+            "type": "paragraph",
+            "text": "[0] That may seem obvious to you at first blush, a jigsaw puzzle usually has one solution, elementary school algebra problems have one solution, and using a box with the digits 1-9 seems like it would fit right into 5th grade. However, those of you with a little bit of combinatorics under your belt may also notice that the set of digits 1-9 repeated nine times and arranged into 81 cells could be many, many options. If we were just trying to fill the 81 cells with digits 1-9, ignoring the rules of sudoku ,there would be 9^81 options, ~10^77. If we get more precise and say we actually only have nine 1s, nine 2s etc at our disposal we have then 81!/(9!)^9 options, ~10^70. The setter of a sudoku puzzle, if they want a \u201cvalid\u201d puzzle, must add enough starting digits so that that huge space of possible fills whittles down to exactly one valid solution."
+        },
+        {
+            "type": "paragraph",
+            "segments": [
+                {
+                    "text": "[1] "
+                },
+                {
+                    "text": "sudokuwiki BUG Explainer",
+                    "href": "https://www.sudokuwiki.org/BUG"
+                }
+            ]
+        }
+    ]
+}
