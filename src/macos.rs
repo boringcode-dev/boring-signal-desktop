@@ -98,6 +98,9 @@ pub fn apply_mask(
         .ok_or_else(|| "NSView has no layer".to_string())?;
 
     let path = objc2_core_graphics::CGMutablePath::new();
+    // `mask_segments` is in bottom-left coordinates while the window's content
+    // layer is top-left, so the path is flipped vertically here.
+    let flip = |y: f64| height - y;
     unsafe {
         for segment in mask_segments(width, height) {
             match segment {
@@ -105,22 +108,22 @@ pub fn apply_mask(
                     Some(&path),
                     std::ptr::null(),
                     x,
-                    y,
+                    flip(y),
                 ),
                 PathSegment::Line(x, y) => objc2_core_graphics::CGMutablePath::add_line_to_point(
                     Some(&path),
                     std::ptr::null(),
                     x,
-                    y,
+                    flip(y),
                 ),
                 PathSegment::Quad(cx, cy, x, y) => {
                     objc2_core_graphics::CGMutablePath::add_quad_curve_to_point(
                         Some(&path),
                         std::ptr::null(),
                         cx,
-                        cy,
+                        flip(cy),
                         x,
-                        y,
+                        flip(y),
                     )
                 }
                 PathSegment::Close => {

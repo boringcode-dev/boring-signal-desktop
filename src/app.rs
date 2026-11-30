@@ -1,13 +1,18 @@
-use iced::widget::{center, column, container, text, text_input};
+use iced::widget::{center, column, container, text};
 use iced::window::{self, Event as WindowEvent, Id as WindowId, Mode};
-use iced::{Element, Subscription, Task};
+use iced::{Element, Length, Subscription, Task};
 use tray_icon::TrayIcon;
 use winit::dpi::PhysicalPosition;
 
+use crate::client::Api;
 use crate::platform;
 use crate::position;
 use crate::single_instance::{self, InstanceError, InstanceGuard};
+use crate::state::AppState;
+use crate::store::Store;
+use crate::theme;
 use crate::tray;
+use crate::views::feed::{Feed, FeedMsg};
 
 #[cfg(target_os = "macos")]
 pub const POPOVER_H: f64 = 650.0;
@@ -47,7 +52,7 @@ pub enum Message {
     ToggleSettings,
     Hide,
     Quit,
-    SearchChanged(String),
+    Feed(FeedMsg),
     Window(WindowId, WindowEvent),
     MaskApplied(Result<(), String>),
 }
@@ -55,10 +60,12 @@ pub enum Message {
 pub struct App {
     pub window: WindowState,
     pub window_action: Option<WindowAction>,
+    pub api: Api,
+    pub freshness: AppState,
+    pub feed: Feed,
     window_id: Option<WindowId>,
     tray: Option<TrayIcon>,
     guard: Option<InstanceGuard>,
-    scratch: String,
 }
 
 impl App {
@@ -88,18 +95,39 @@ impl App {
             }
         };
 
+        let base = Api::base_url();
+        let api = Api::new(base.clone());
+        let store = match Store::new() {
+            Ok(store) => store,
+            Err(error) => {
+                eprintln!("state store unavailable: {error}");
+                Store::at(std::env::temp_dir().join("boring-signal-state.json"))
+            }
+        };
+        let stored = store.load();
+        let mut feed = Feed::new(
+            api.clone(),
+            store,
+            stored.theme,
+            stored.density,
+            stored.sources.clone(),
+        );
+        let initial = feed.update(FeedMsg::Refresh).map(Message::Feed);
+
         let app = App {
             window: WindowState {
                 view: View::Feed,
                 visible: false,
             },
             window_action: None,
+            api,
+            freshness: AppState::new(base),
+            feed,
             window_id: None,
             tray,
             guard,
-            scratch: String::new(),
         };
-        (app, Task::none())
+        (app, initial)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -110,12 +138,13 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let mut extra = Task::none();
+
         match message {
-            Message::Window(id, event) => return self.on_window_event(id, event),
-            Message::SearchChanged(value) => {
-                self.scratch = value;
-                return Task::none();
+            Message::Feed(feed_message) => {
+                return self.feed.update(feed_message).map(Message::Feed);
             }
+            Message::Window(id, event) => return self.on_window_event(id, event),
             Message::MaskApplied(Ok(())) => return Task::none(),
             Message::MaskApplied(Err(error)) => {
                 eprintln!("failed to apply popover mask: {error}");
@@ -125,8 +154,12 @@ impl App {
             Message::Show => {
                 if self.window.visible && self.window.view == View::Feed {
                     self.window.visible = false;
+                    self.freshness.mark_hidden();
                     self.window_action = Some(WindowAction::Hide);
                 } else {
+                    if !self.window.visible && self.freshness.take_should_reload() {
+                        extra = self.feed.update(FeedMsg::Refresh).map(Message::Feed);
+                    }
                     self.window.view = View::Feed;
                     self.window.visible = true;
                     self.window_action = Some(WindowAction::Show(View::Feed));
@@ -135,6 +168,7 @@ impl App {
             Message::ToggleSettings => {
                 if self.window.visible && self.window.view == View::Settings {
                     self.window.visible = false;
+                    self.freshness.mark_hidden();
                     self.window_action = Some(WindowAction::Hide);
                 } else {
                     self.window.view = View::Settings;
@@ -144,39 +178,38 @@ impl App {
             }
             Message::Hide => {
                 self.window.visible = false;
+                self.freshness.mark_hidden();
                 self.window_action = Some(WindowAction::Hide);
             }
         }
 
-        match self.window_action.take() {
+        let window_task = match self.window_action.take() {
             Some(action) => self.apply(action),
             None => Task::none(),
-        }
+        };
+        Task::batch([extra, window_task])
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let label = match self.window.view {
-            View::Feed => "feed",
-            View::Settings => "settings",
-        };
-        container(center(
-            column![
-                text("signal.").size(28),
-                text(label),
-                text_input("Search", &self.scratch).on_input(Message::SearchChanged),
-            ]
-            .spacing(12)
-            .width(320),
-        ))
-        .width(iced::Length::Fill)
-        .height(iced::Length::Fill)
-        .style(|_| container::Style {
-            background: Some(iced::Background::Color(iced::Color::from_rgb(
-                0.12, 0.12, 0.14,
-            ))),
-            ..container::Style::default()
-        })
-        .into()
+        let palette = theme::palette(self.feed.theme);
+        match self.window.view {
+            View::Feed => self.feed.view().map(Message::Feed),
+            View::Settings => container(center(
+                column![
+                    text("signal.").size(28).color(palette.text),
+                    text("settings").color(palette.muted),
+                ]
+                .spacing(12),
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(palette.bg.into()),
+                text_color: Some(palette.text),
+                ..container::Style::default()
+            })
+            .into(),
+        }
     }
 
     fn on_window_event(&mut self, id: WindowId, event: WindowEvent) -> Task<Message> {
@@ -191,10 +224,12 @@ impl App {
             }
             WindowEvent::CloseRequested => {
                 self.window.visible = false;
+                self.freshness.mark_hidden();
                 window::set_mode(id, Mode::Hidden)
             }
             WindowEvent::Unfocused if !cfg!(debug_assertions) && self.window.visible => {
                 self.window.visible = false;
+                self.freshness.mark_hidden();
                 window::set_mode(id, Mode::Hidden)
             }
             _ => Task::none(),

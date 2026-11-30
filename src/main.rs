@@ -9,6 +9,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod navigation;
+mod opener;
 mod paths;
 mod platform;
 mod position;
@@ -17,6 +18,7 @@ mod state;
 mod store;
 mod theme;
 mod tray;
+mod views;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -27,6 +29,7 @@ use iced::window;
 use iced::Color;
 
 use app::{App, Message, POPOVER_H, POPOVER_W};
+use theme::ThemeKey;
 use tray::TrayEvent;
 
 /// Cross-thread wake-ups from the tray icon and the single-instance socket.
@@ -84,7 +87,10 @@ fn window_settings() -> window::Settings {
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title(|_: &App| String::from("signal."))
-        .theme(|_: &App| iced::Theme::Dark)
+        .theme(|app: &App| match app.feed.theme {
+            ThemeKey::Light => iced::Theme::Light,
+            ThemeKey::Dark => iced::Theme::Dark,
+        })
         .style(|_: &App, _: &iced::Theme| iced::theme::Style {
             background_color: Color::TRANSPARENT,
             text_color: Color::WHITE,

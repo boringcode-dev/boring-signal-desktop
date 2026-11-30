@@ -149,29 +149,41 @@ pub struct Segment {
     pub code: Option<bool>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum ApiError {
-    Network(reqwest::Error),
+    Network(String),
     Http { status: u16, reason: Option<String> },
-    Deserialize(serde_json::Error),
+    Deserialize(String),
     InvalidUrl,
 }
 
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ApiError::Network(error) => write!(f, "network error: {error}"),
+            ApiError::Network(message) => write!(f, "network error: {message}"),
             ApiError::Http { status, reason } => match reason {
                 Some(reason) => write!(f, "HTTP {status}: {reason}"),
                 None => write!(f, "HTTP {status}"),
             },
-            ApiError::Deserialize(error) => write!(f, "unexpected response: {error}"),
+            ApiError::Deserialize(message) => write!(f, "unexpected response: {message}"),
             ApiError::InvalidUrl => write!(f, "invalid URL"),
         }
     }
 }
 
 impl std::error::Error for ApiError {}
+
+#[derive(Deserialize)]
+struct HealthResponse {
+    #[serde(default)]
+    sources: Vec<HealthSource>,
+}
+
+#[derive(Deserialize)]
+struct HealthSource {
+    #[serde(default)]
+    source: String,
+}
 
 #[derive(Deserialize)]
 struct VersionResponse {
@@ -190,6 +202,24 @@ impl Api {
             http,
             base: app_url,
         }
+    }
+
+    pub fn base(&self) -> &Url {
+        &self.base
+    }
+
+    pub fn sources(&self) -> Task<Result<Vec<String>, ApiError>> {
+        let api = self.clone();
+        Task::future(async move {
+            let (status, body) = api.fetch(api.endpoint("/healthz")?).await?;
+            let health: HealthResponse = decode(&body, status)?;
+            Ok(health
+                .sources
+                .into_iter()
+                .map(|source| source.source)
+                .filter(|source| !source.is_empty())
+                .collect())
+        })
     }
 
     pub fn base_url() -> Url {
@@ -272,9 +302,17 @@ impl Api {
     }
 
     async fn fetch(&self, url: Url) -> Result<(u16, Vec<u8>), ApiError> {
-        let response = self.http.get(url).send().await.map_err(ApiError::Network)?;
+        let response = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| ApiError::Network(error.to_string()))?;
         let status = response.status().as_u16();
-        let body = response.bytes().await.map_err(ApiError::Network)?;
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| ApiError::Network(error.to_string()))?;
         Ok((status, body.to_vec()))
     }
 }
@@ -287,7 +325,7 @@ where
         Ok(value) => Ok(value),
         Err(error) => {
             if (200..300).contains(&status) {
-                Err(ApiError::Deserialize(error))
+                Err(ApiError::Deserialize(error.to_string()))
             } else {
                 Err(ApiError::Http {
                     status,
