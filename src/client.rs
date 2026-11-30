@@ -98,9 +98,9 @@ pub struct Block {
     pub width: Option<u32>,
     #[serde(default)]
     pub height: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "sequence_or_flag")]
     pub header: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "sequence_or_flag")]
     pub rows: Vec<Vec<String>>,
 }
 
@@ -133,6 +133,25 @@ impl<'de> Deserialize<'de> for BlockKind {
             _ => BlockKind::Unknown,
         })
     }
+}
+
+/// Some fields are `false` when absent instead of an empty array.
+fn sequence_or_flag<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either<T> {
+        Sequence(Vec<T>),
+        Flag(bool),
+    }
+
+    Ok(match Either::deserialize(deserializer)? {
+        Either::Sequence(values) => values,
+        Either::Flag(_) => Vec::new(),
+    })
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -454,6 +473,16 @@ mod tests {
                 BlockKind::Unknown,
             ]
         );
+    }
+
+    #[test]
+    fn parse_table_without_header() {
+        let body = br#"{"url":"u","blocks":[{"type":"table","header":false,"rows":[["a","b"]]}]}"#;
+        let preview: PreviewResponse =
+            serde_json::from_slice(body).expect("a boolean header is tolerated");
+
+        assert!(preview.blocks[0].header.is_empty());
+        assert_eq!(preview.blocks[0].rows.len(), 1);
     }
 
     #[test]

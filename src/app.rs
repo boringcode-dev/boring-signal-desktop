@@ -1,3 +1,4 @@
+use iced::keyboard;
 use iced::widget::{center, column, container, text};
 use iced::window::{self, Event as WindowEvent, Id as WindowId, Mode};
 use iced::{Element, Length, Subscription, Task};
@@ -13,6 +14,7 @@ use crate::store::Store;
 use crate::theme;
 use crate::tray;
 use crate::views::feed::{Feed, FeedMsg};
+use crate::views::preview::{PreviewMsg, PreviewState};
 
 #[cfg(target_os = "macos")]
 pub const POPOVER_H: f64 = 650.0;
@@ -53,6 +55,9 @@ pub enum Message {
     Hide,
     Quit,
     Feed(FeedMsg),
+    Preview(PreviewMsg),
+    ClosePreview,
+    Key(keyboard::Event),
     Window(WindowId, WindowEvent),
     MaskApplied(Result<(), String>),
 }
@@ -63,6 +68,7 @@ pub struct App {
     pub api: Api,
     pub freshness: AppState,
     pub feed: Feed,
+    pub preview: Option<PreviewState>,
     window_id: Option<WindowId>,
     tray: Option<TrayIcon>,
     guard: Option<InstanceGuard>,
@@ -123,6 +129,7 @@ impl App {
             api,
             freshness: AppState::new(base),
             feed,
+            preview: None,
             window_id: None,
             tray,
             guard,
@@ -134,6 +141,7 @@ impl App {
         Subscription::batch([
             iced::window::events().map(|(id, event)| Message::Window(id, event)),
             Subscription::run(crate::wake_stream),
+            iced::keyboard::listen().map(Message::Key),
         ])
     }
 
@@ -141,9 +149,32 @@ impl App {
         let mut extra = Task::none();
 
         match message {
+            Message::Feed(FeedMsg::OpenPreview(url)) => {
+                let record = self
+                    .feed
+                    .update(FeedMsg::OpenPreview(url.clone()))
+                    .map(Message::Feed);
+                let preview = self.open_preview(url);
+                return Task::batch([record, preview]);
+            }
             Message::Feed(feed_message) => {
                 return self.feed.update(feed_message).map(Message::Feed);
             }
+            Message::Preview(PreviewMsg::Close) => {
+                self.preview = None;
+                return Task::none();
+            }
+            Message::Preview(preview_message) => {
+                if let Some(preview) = &mut self.preview {
+                    return preview.update(preview_message).map(Message::Preview);
+                }
+                return Task::none();
+            }
+            Message::ClosePreview => {
+                self.preview = None;
+                return Task::none();
+            }
+            Message::Key(event) => return self.on_key(event),
             Message::Window(id, event) => return self.on_window_event(id, event),
             Message::MaskApplied(Ok(())) => return Task::none(),
             Message::MaskApplied(Err(error)) => {
@@ -158,6 +189,7 @@ impl App {
                     self.window_action = Some(WindowAction::Hide);
                 } else {
                     if !self.window.visible && self.freshness.take_should_reload() {
+                        self.preview = None;
                         extra = self.feed.update(FeedMsg::Refresh).map(Message::Feed);
                     }
                     self.window.view = View::Feed;
@@ -191,6 +223,9 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        if let Some(preview) = &self.preview {
+            return preview.view(self.feed.theme).map(Message::Preview);
+        }
         let palette = theme::palette(self.feed.theme);
         match self.window.view {
             View::Feed => self.feed.view().map(Message::Feed),
@@ -210,6 +245,40 @@ impl App {
             })
             .into(),
         }
+    }
+
+    fn open_preview(&mut self, url: String) -> Task<Message> {
+        let mut preview = PreviewState::new(self.api.clone());
+        let task = preview.open(url);
+        self.preview = Some(preview);
+        task.map(Message::Preview)
+    }
+
+    fn on_key(&mut self, event: keyboard::Event) -> Task<Message> {
+        let keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        } = event
+        else {
+            return Task::none();
+        };
+
+        if self.preview.is_some() {
+            self.preview = None;
+            return Task::none();
+        }
+        if !self.feed.search.is_empty() {
+            return self
+                .feed
+                .update(FeedMsg::SearchChanged(String::new()))
+                .map(Message::Feed);
+        }
+        if self.window.visible {
+            self.window.visible = false;
+            self.freshness.mark_hidden();
+            return self.apply(WindowAction::Hide);
+        }
+        Task::none()
     }
 
     fn on_window_event(&mut self, id: WindowId, event: WindowEvent) -> Task<Message> {
