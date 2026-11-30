@@ -7,10 +7,12 @@ mod chrome;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod navigation;
 mod paths;
 mod platform;
 mod position;
 mod single_instance;
+mod state;
 mod tray;
 #[cfg(target_os = "windows")]
 mod windows;
