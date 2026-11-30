@@ -299,9 +299,20 @@ impl Api {
             if !matches!(parsed.scheme(), "http" | "https") {
                 return Err(ApiError::InvalidUrl);
             }
-            let (status, body) = api.fetch(parsed).await?;
+            let response = api
+                .http
+                .get(parsed)
+                .timeout(std::time::Duration::from_secs(15))
+                .send()
+                .await
+                .map_err(|error| ApiError::Network(error.to_string()))?;
+            let status = response.status().as_u16();
+            let body = response
+                .bytes()
+                .await
+                .map_err(|error| ApiError::Network(error.to_string()))?;
             if (200..300).contains(&status) {
-                Ok(body)
+                Ok(body.to_vec())
             } else {
                 Err(ApiError::Http {
                     status,

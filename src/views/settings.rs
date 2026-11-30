@@ -4,7 +4,7 @@ use iced::{Alignment, Border, Element, Length, Padding, Task};
 use crate::client::ApiError;
 use crate::opener;
 use crate::platform::{self, LoginItemStatus};
-use crate::theme::{palette, Palette, ThemeKey};
+use crate::theme::{palette, DensityKey, Palette, ThemeKey};
 
 pub const FEED_URL: &str = "https://signal.boringcode.dev";
 pub const GITHUB_URL: &str = "https://github.com/boringcode-dev/boring-signal-desktop";
@@ -18,6 +18,8 @@ const TOP_PAD: u16 = 12;
 
 #[derive(Debug, Clone)]
 pub enum SettingsMsg {
+    SetTheme(ThemeKey),
+    SetDensity(DensityKey),
     ToggleLoginItem(bool),
     LoginItemResult(Result<LoginItemStatus, String>),
     OpenLoginItems,
@@ -49,6 +51,7 @@ impl SettingsView {
                     platform::set_login_item(enabled).map_err(|error| error.to_string()),
                 )
             }),
+            SettingsMsg::SetTheme(_) | SettingsMsg::SetDensity(_) => Task::none(),
             SettingsMsg::LoginItemResult(result) => {
                 match result {
                     Ok(status) => self.login = status,
@@ -77,7 +80,7 @@ impl SettingsView {
         }
     }
 
-    pub fn view(&self, theme: ThemeKey) -> Element<'_, SettingsMsg> {
+    pub fn view(&self, theme: ThemeKey, density: DensityKey) -> Element<'_, SettingsMsg> {
         let palette = palette(theme);
 
         let version = match &self.version {
@@ -133,6 +136,43 @@ impl SettingsView {
             );
         }
 
+        let appearance = column![
+            text("Appearance").size(13).color(palette.text),
+            labeled_choices(
+                "Theme",
+                palette,
+                vec![
+                    (
+                        "Light",
+                        theme == ThemeKey::Light,
+                        SettingsMsg::SetTheme(ThemeKey::Light),
+                    ),
+                    (
+                        "Dark",
+                        theme == ThemeKey::Dark,
+                        SettingsMsg::SetTheme(ThemeKey::Dark),
+                    ),
+                ],
+            ),
+            labeled_choices(
+                "Density",
+                palette,
+                vec![
+                    (
+                        "Comfortable",
+                        density == DensityKey::Comfortable,
+                        SettingsMsg::SetDensity(DensityKey::Comfortable),
+                    ),
+                    (
+                        "Compact",
+                        density == DensityKey::Compact,
+                        SettingsMsg::SetDensity(DensityKey::Compact),
+                    ),
+                ],
+            ),
+        ]
+        .spacing(6);
+
         let about = column![
             text("About").size(13).color(palette.text),
             text("A tiny menu-bar reader for engineering and research signals.")
@@ -165,6 +205,7 @@ impl SettingsView {
         let content = column![
             title,
             section(startup, palette),
+            section(appearance, palette),
             section(about, palette),
             footer
         ]
@@ -205,6 +246,50 @@ fn section<'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+fn labeled_choices<'a>(
+    label: &'a str,
+    palette: Palette,
+    options: Vec<(&'a str, bool, SettingsMsg)>,
+) -> Element<'a, SettingsMsg> {
+    let mut choices = row![
+        text(label).size(11).color(palette.muted),
+        Space::new().width(Length::Fixed(8.0)),
+    ]
+    .align_y(Alignment::Center);
+
+    for (name, active, message) in options {
+        choices = choices.push(choice(name, active, message, palette));
+    }
+
+    choices.into()
+}
+
+fn choice<'a>(
+    label: &'a str,
+    active: bool,
+    message: SettingsMsg,
+    palette: Palette,
+) -> Element<'a, SettingsMsg> {
+    button(
+        text(label)
+            .size(11)
+            .color(if active { palette.bg } else { palette.muted }),
+    )
+    .on_press(message)
+    .padding([3, 8])
+    .style(move |_, _| button::Style {
+        background: Some(if active { palette.accent } else { palette.card }.into()),
+        text_color: palette.text,
+        border: Border {
+            color: palette.border,
+            width: 1.0,
+            radius: 999.0.into(),
+        },
+        ..button::Style::default()
+    })
+    .into()
 }
 
 fn link<'a>(label: &'a str, url: &'a str, palette: Palette) -> Element<'a, SettingsMsg> {

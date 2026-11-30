@@ -66,9 +66,9 @@ impl Feed {
             store,
             status: FeedStatus::Loading,
             items: Vec::new(),
-            sources,
+            sources: sources.clone(),
             search: String::new(),
-            active_sources: Vec::new(),
+            active_sources: sources,
             page: 0,
             has_next: false,
             theme,
@@ -91,6 +91,7 @@ impl Feed {
             }
             FeedMsg::ToggleSource(source) => {
                 self.active_sources = toggled_sources(&self.active_sources, &source);
+                self.persist();
                 self.status = FeedStatus::Loading;
                 self.page = 0;
                 self.error = None;
@@ -114,7 +115,9 @@ impl Feed {
             FeedMsg::ItemsLoaded(result) => {
                 match result {
                     Ok(response) => {
-                        if self.page == 0 && !response_matches_search(&response, &self.search) {
+                        if self.page == 0
+                            && !response_matches(&response, &self.search, &self.active_sources)
+                        {
                             return Task::none();
                         }
                         self.has_next = response.has_next;
@@ -326,11 +329,24 @@ impl Feed {
         }
     }
 
+    pub fn set_theme(&mut self, theme: ThemeKey) {
+        self.theme = theme;
+        self.persist();
+    }
+
+    pub fn set_density(&mut self, density: DensityKey) {
+        self.density = density;
+        self.persist();
+    }
+
     fn record_visited(&mut self, url: &str) {
         self.visited.retain(|value| value != url);
         self.visited.insert(0, url.to_string());
         self.visited.truncate(MAX_VISITED);
+        self.persist();
+    }
 
+    fn persist(&mut self) {
         let state = StoredState {
             theme: self.theme,
             density: self.density,
@@ -360,13 +376,20 @@ pub fn merged_sources(mut available: Vec<String>, active: &[String]) -> Vec<Stri
     available
 }
 
-pub fn response_matches_search(response: &ItemsResponse, search: &str) -> bool {
+pub fn response_matches(response: &ItemsResponse, search: &str, sources: &[String]) -> bool {
     let echoed = response.query.as_deref().unwrap_or("");
-    if search.trim().is_empty() {
+    let query_matches = if search.trim().is_empty() {
         echoed.is_empty()
     } else {
         echoed == search
-    }
+    };
+
+    let mut echoed_sources = response.sources.clone();
+    echoed_sources.sort_unstable();
+    let mut requested = sources.to_vec();
+    requested.sort_unstable();
+
+    query_matches && echoed_sources == requested
 }
 
 pub fn items_query(search: &str, sources: &[String], page: u32, limit: u16) -> ItemsQuery {
@@ -465,6 +488,72 @@ mod tests {
         );
     }
 
+    fn store_dir(name: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "boring-signal-{name}-{}-{nanos}",
+            std::process::id()
+        ))
+    }
+
+    fn feed_at(path: &std::path::Path, sources: Vec<String>) -> Feed {
+        Feed::new(
+            Api::new(Url::parse("https://signal.boringcode.dev").unwrap()),
+            Store::at(path.to_path_buf()),
+            ThemeKey::Light,
+            DensityKey::Comfortable,
+            sources,
+        )
+    }
+
+    #[test]
+    fn new_feed_restores_saved_source_filters() {
+        let dir = store_dir("filters");
+        let feed = feed_at(&dir.join("state.json"), vec!["hackernews".to_string()]);
+
+        assert_eq!(feed.active_sources, vec!["hackernews".to_string()]);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn theme_and_density_changes_persist() {
+        let dir = store_dir("appearance");
+        let path = dir.join("state.json");
+        let mut feed = feed_at(&path, Vec::new());
+
+        feed.set_theme(ThemeKey::Dark);
+        feed.set_density(DensityKey::Compact);
+        let _ = feed.update(FeedMsg::ToggleSource("github".to_string()));
+
+        let stored = Store::at(path).load();
+        assert_eq!(stored.theme, ThemeKey::Dark);
+        assert_eq!(stored.density, DensityKey::Compact);
+        assert_eq!(stored.sources, vec!["github".to_string()]);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stale_source_responses_are_ignored() {
+        let mut filtered = response(3, false);
+        filtered.sources = vec!["github".to_string()];
+        assert!(!response_matches(
+            &filtered,
+            "",
+            &["hackernews".to_string()]
+        ));
+        assert!(response_matches(&filtered, "", &["github".to_string()]));
+        assert!(!response_matches(&filtered, "", &[]));
+
+        let mut unfiltered = response(3, false);
+        unfiltered.sources = Vec::new();
+        assert!(!response_matches(&unfiltered, "", &["github".to_string()]));
+    }
+
     #[test]
     fn merged_sources_keeps_active_chips() {
         let merged = merged_sources(
@@ -485,13 +574,13 @@ mod tests {
     fn stale_search_responses_are_ignored() {
         let mut older = response(4, false);
         older.query = Some("sud".to_string());
-        assert!(!response_matches_search(&older, "sudoku"));
-        assert!(response_matches_search(&older, "sud"));
+        assert!(!response_matches(&older, "sudoku", &[]));
+        assert!(response_matches(&older, "sud", &[]));
 
         let mut unfiltered = response(12, true);
         unfiltered.query = Some(String::new());
-        assert!(response_matches_search(&unfiltered, ""));
-        assert!(!response_matches_search(&unfiltered, "rust"));
+        assert!(response_matches(&unfiltered, "", &[]));
+        assert!(!response_matches(&unfiltered, "rust", &[]));
     }
 
     #[test]

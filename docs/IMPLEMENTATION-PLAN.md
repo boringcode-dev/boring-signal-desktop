@@ -2,11 +2,11 @@
 
 **Goal:** Replace the Tauri/WebView shell with a native iced menu-bar app at feature parity with v0.3.0, consuming the existing `signal.` JSON API, with no webview anywhere.
 
-**Architecture:** A native Rust crate at the repo root. A hand-owned winit `EventLoop` drives `iced_winit::program::State` (the iced `integration_winit` example pattern) so the loop owns the window — visibility, position, focus — and holds the proxy the tray and the single-instance socket send events through. `tray-icon` supplies the status item; `reqwest` (rustls) + serde models consume the API; macOS specifics (Accessory activation, `CAShapeLayer` mask, `SMAppService` login item) stay in `macos.rs`; Windows/Linux compile against no-op stubs. The Tauri shell (`src-tauri/`, `ui/`, `package.json`) stays untouched until Task 9 swaps it out.
+**Architecture (as shipped):** A native Rust crate at the repo root built on the public `iced::application(boot, update, view)` API; window effects (visibility, size, position, focus, layer mask) are `iced::window` tasks, and tray/single-instance events arrive through a channel-backed `Subscription`. (The plan originally proposed a hand-owned winit loop around `iced_winit::program::State`; iced 0.14.1 does not expose it publicly.) `tray-icon` supplies the status item; `reqwest` (rustls) + serde models consume the API; macOS specifics (Accessory activation, `CAShapeLayer` mask, `SMAppService` login item) stay in `macos.rs`; Windows/Linux compile against no-op stubs. The Tauri shell (`src-tauri/`, `ui/`, `package.json`) is removed in Task 9.
 
 **Tech Stack:** Rust (edition 2021), iced 0.14.0 (features `tokio`, `image`), iced_winit 0.14.1, winit 0.30.13, tray-icon 0.27.0, reqwest 0.12 (`rustls-tls`, `json`), serde 1 / serde_json 1, url 2, open 5.4.5, dirs 7.0.0, raw-window-handle 0.6; macOS: objc2 0.6 + objc2-app-kit 0.3 + objc2-core-graphics 0.3 + objc2-quartz-core 0.3, smappservice-rs 0.1.3. Versions pinned in `Cargo.lock`.
 
-**Spec:** `docs/DESIGN-NATIVE.md` (renamed to `docs/DESIGN.md` in Task 9).
+**Spec:** `docs/DESIGN.md`.
 
 ## Global Constraints
 

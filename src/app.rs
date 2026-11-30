@@ -65,6 +65,7 @@ pub struct App {
     pub feed: Feed,
     pub preview: Option<PreviewState>,
     pub settings: SettingsView,
+    blur_hidden_at: Option<std::time::Instant>,
     window_id: Option<WindowId>,
     tray: Option<TrayIcon>,
     _guard: Option<InstanceGuard>,
@@ -131,6 +132,7 @@ impl App {
             feed,
             preview: None,
             settings: SettingsView::new(),
+            blur_hidden_at: None,
             window_id: None,
             tray,
             _guard: guard,
@@ -171,6 +173,14 @@ impl App {
                 }
                 return Task::none();
             }
+            Message::Settings(SettingsMsg::SetTheme(theme)) => {
+                self.feed.set_theme(theme);
+                return Task::none();
+            }
+            Message::Settings(SettingsMsg::SetDensity(density)) => {
+                self.feed.set_density(density);
+                return Task::none();
+            }
             Message::Settings(SettingsMsg::Quit) => return iced::exit(),
             Message::Settings(settings_message) => {
                 return self
@@ -191,6 +201,11 @@ impl App {
                     self.freshness.mark_hidden();
                     self.window_action = Some(WindowAction::Hide);
                 } else {
+                    // A click that lands right after the blur-hide must not
+                    // flip the popover back open.
+                    if within_blur_grace(self.blur_hidden_at.take(), std::time::Instant::now()) {
+                        return Task::none();
+                    }
                     if !self.window.visible && self.freshness.take_should_reload() {
                         self.preview = None;
                         extra = self.feed.update(FeedMsg::Refresh).map(Message::Feed);
@@ -248,7 +263,10 @@ impl App {
         }
         match self.window.view {
             View::Feed => self.feed.view().map(Message::Feed),
-            View::Settings => self.settings.view(self.feed.theme).map(Message::Settings),
+            View::Settings => self
+                .settings
+                .view(self.feed.theme, self.feed.density)
+                .map(Message::Settings),
         }
     }
 
@@ -303,6 +321,7 @@ impl App {
             }
             WindowEvent::Unfocused if !cfg!(debug_assertions) && self.window.visible => {
                 self.window.visible = false;
+                self.blur_hidden_at = Some(std::time::Instant::now());
                 self.freshness.mark_hidden();
                 window::set_mode(id, Mode::Hidden)
             }
@@ -365,9 +384,35 @@ impl App {
     }
 }
 
+fn within_blur_grace(hidden_at: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    hidden_at
+        .map(|at| now.saturating_duration_since(at) < std::time::Duration::from_millis(200))
+        .unwrap_or(false)
+}
+
 fn size_of(view: View) -> (f64, f64) {
     match view {
         View::Feed => (POPOVER_W, POPOVER_H),
         View::Settings => (POPOVER_W, SETTINGS_H),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn blur_grace_swallows_a_click_right_after_blur() {
+        let now = Instant::now();
+        assert!(within_blur_grace(
+            Some(now - Duration::from_millis(50)),
+            now
+        ));
+        assert!(!within_blur_grace(
+            Some(now - Duration::from_millis(500)),
+            now
+        ));
+        assert!(!within_blur_grace(None, now));
     }
 }
