@@ -57,6 +57,10 @@ pub fn mask_segments(width: f64, height: f64) -> Vec<PathSegment> {
 // The site pads `.footer-actions` 0.55rem above the View more button but not
 // below. 0.2rem here plus main's 0.35rem bottom padding centres the button
 // between the divider and the window edge.
+//
+// With the site footer hidden, the briefings page would end on the last
+// entry's bottom rule. Drop it unless View more follows, where it divides the
+// list from the button exactly as on the feed.
 pub fn css() -> String {
     #[cfg(target_os = "macos")]
     {
@@ -64,6 +68,8 @@ pub fn css() -> String {
             "html {{\n  background-color: var(--bg) !important;\n}}\n\
              .site-footer {{\n  display: none !important;\n}}\n\
              .footer-actions {{\n  padding-bottom: 0.2rem !important;\n}}\n\
+             .briefings-body:not(.has-more) .briefings-list > .briefing-entry:last-child {{\n  \
+             border-bottom: none !important;\n}}\n\
              html::after {{\n  content: \"\";\n  position: fixed;\n  top: 0;\n  \
              left: 0;\n  right: 0;\n  height: {arrow}px;\n  background: var(--bg);\n  \
              z-index: 2147483646;\n  pointer-events: none;\n}}\n\
@@ -84,7 +90,9 @@ pub fn css() -> String {
     {
         "html {\n  background-color: var(--bg) !important;\n}\n\
          .site-footer {\n  display: none !important;\n}\n\
-         .footer-actions {\n  padding-bottom: 0.2rem !important;\n}"
+         .footer-actions {\n  padding-bottom: 0.2rem !important;\n}\n\
+         .briefings-body:not(.has-more) .briefings-list > .briefing-entry:last-child {\n  \
+         border-bottom: none !important;\n}"
             .to_string()
     }
 }
@@ -264,6 +272,15 @@ mod tests {
         let css = css();
         assert!(css.contains(".footer-actions"));
         assert!(css.contains("padding-bottom: 0.2rem !important"));
+    }
+
+    #[test]
+    fn css_drops_the_closing_briefing_rule_without_view_more() {
+        let css = css();
+        assert!(css.contains(
+            ".briefings-body:not(.has-more) .briefings-list > .briefing-entry:last-child"
+        ));
+        assert!(css.contains("border-bottom: none !important"));
     }
 
     #[test]
