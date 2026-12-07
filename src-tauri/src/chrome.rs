@@ -54,9 +54,12 @@ pub fn mask_segments(width: f64, height: f64) -> Vec<PathSegment> {
     ]
 }
 
-// The site pads `.footer-actions` 0.55rem above the View more button but not
-// below. 0.2rem here plus main's 0.35rem bottom padding centres the button
-// between the divider and the window edge.
+// The site pads `.footer-actions` 0.5rem above and below the View more
+// button, but drops the page body's bottom padding when the site footer is
+// hidden there. Give the page body the site's own section-gap bottom space
+// and drop the row's bottom padding, so the button stays centred between the
+// divider and the window edge and pages without the row still close with the
+// same space.
 //
 // With the site footer hidden, the notifications page would end on the last
 // entry's bottom rule. Drop it unless View more follows, where it divides the
@@ -67,7 +70,8 @@ pub fn css() -> String {
         format!(
             "html {{\n  background-color: var(--bg) !important;\n}}\n\
              .site-footer {{\n  display: none !important;\n}}\n\
-             .footer-actions {{\n  padding-bottom: 0.2rem !important;\n}}\n\
+             .page-body {{\n  padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important;\n}}\n\
+             .footer-actions {{\n  padding-bottom: 0 !important;\n}}\n\
              .notifications-body:not(.has-more) .notifications-list > .briefing-entry:last-child {{\n  \
              border-bottom: none !important;\n}}\n\
              html::after {{\n  content: \"\";\n  position: fixed;\n  top: 0;\n  \
@@ -90,7 +94,8 @@ pub fn css() -> String {
     {
         "html {\n  background-color: var(--bg) !important;\n}\n\
          .site-footer {\n  display: none !important;\n}\n\
-         .footer-actions {\n  padding-bottom: 0.2rem !important;\n}\n\
+         .page-body {\n  padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important;\n}\n\
+         .footer-actions {\n  padding-bottom: 0 !important;\n}\n\
          .notifications-body:not(.has-more) .notifications-list > .briefing-entry:last-child {\n  \
          border-bottom: none !important;\n}"
             .to_string()
@@ -271,7 +276,9 @@ mod tests {
     fn css_centres_the_view_more_button() {
         let css = css();
         assert!(css.contains(".footer-actions"));
-        assert!(css.contains("padding-bottom: 0.2rem !important"));
+        assert!(css.contains("padding-bottom: 0 !important"));
+        assert!(css.contains(".page-body"));
+        assert!(css.contains("padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important"));
     }
 
     #[test]
