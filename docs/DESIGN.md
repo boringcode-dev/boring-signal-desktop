@@ -169,11 +169,10 @@ for card titles, footer links, and the "Open source" actions. All current
 externally does not break a same-origin flow today. `on_navigation` applies the same
 policy to top-level navigations.
 
-The desktop chrome also hides the site's `.site-footer`, so **View more** is the
-last item, and injects a card-click policy: with article preview disabled, clicking
-anywhere on a card navigates to its article URL, which the navigation policy opens
-in the default browser. With preview enabled, the site's own preview handler keeps
-the click.
+The desktop chrome injects a card-click policy: with article preview disabled,
+clicking anywhere on a card navigates to its article URL, which the navigation
+policy opens in the default browser. With preview enabled, the site's own preview
+handler keeps the click.
 
 Escape-to-close is deferred. The page uses Escape to close the article preview,
 clear search, and dismiss dialogs, but the preview handler does not call

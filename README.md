@@ -83,7 +83,6 @@ xattr -dr com.apple.quarantine "/Applications/boring-signal.app"
 - **Fast access** — left-click toggles the feed; right-click toggles settings.
 - **Card clicks** — with article preview off, clicking anywhere on a card opens the article
   in your default browser.
-- **Clean feed ending** — the site footer is hidden, so **View more** is the last item.
 - **Settings surface** — open on startup (a modern macOS login item), quit, app version,
   site/GitHub/developer links.
 - **Sensible freshness** — reopening within 10 minutes keeps the page exactly as left;
