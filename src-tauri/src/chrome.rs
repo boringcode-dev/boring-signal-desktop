@@ -54,26 +54,11 @@ pub fn mask_segments(width: f64, height: f64) -> Vec<PathSegment> {
     ]
 }
 
-// The site pads `.footer-actions` 0.5rem above and below the View more
-// button, but drops the page body's bottom padding when the site footer is
-// hidden there. Give the page body the site's own section-gap bottom space
-// and drop the row's bottom padding, so the button stays centred between the
-// divider and the window edge and pages without the row still close with the
-// same space.
-//
-// With the site footer hidden, the notifications page would end on the last
-// entry's bottom rule. Drop it unless View more follows, where it divides the
-// list from the button exactly as on the feed.
 pub fn css() -> String {
     #[cfg(target_os = "macos")]
     {
         format!(
             "html {{\n  background-color: var(--bg) !important;\n}}\n\
-             .site-footer {{\n  display: none !important;\n}}\n\
-             .page-body {{\n  padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important;\n}}\n\
-             .footer-actions {{\n  padding-bottom: 0 !important;\n}}\n\
-             .notifications-body:not(.has-more) .notifications-list > .briefing-entry:last-child {{\n  \
-             border-bottom: none !important;\n}}\n\
              html::after {{\n  content: \"\";\n  position: fixed;\n  top: 0;\n  \
              left: 0;\n  right: 0;\n  height: {arrow}px;\n  background: var(--bg);\n  \
              z-index: 2147483646;\n  pointer-events: none;\n}}\n\
@@ -92,13 +77,7 @@ pub fn css() -> String {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        "html {\n  background-color: var(--bg) !important;\n}\n\
-         .site-footer {\n  display: none !important;\n}\n\
-         .page-body {\n  padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important;\n}\n\
-         .footer-actions {\n  padding-bottom: 0 !important;\n}\n\
-         .notifications-body:not(.has-more) .notifications-list > .briefing-entry:last-child {\n  \
-         border-bottom: none !important;\n}"
-            .to_string()
+        "html {\n  background-color: var(--bg) !important;\n}".to_string()
     }
 }
 
@@ -263,31 +242,6 @@ mod tests {
         let segments = mask_segments(SETTINGS_WIDTH, SETTINGS_HEIGHT);
         assert_eq!(segments[0], PathSegment::Move(12.0, SETTINGS_HEIGHT - 10.0));
         assert!(segments.contains(&PathSegment::Line(SETTINGS_WIDTH / 2.0, SETTINGS_HEIGHT)));
-    }
-
-    #[test]
-    fn css_hides_the_site_footer() {
-        let css = css();
-        assert!(css.contains(".site-footer"));
-        assert!(css.contains("display: none !important"));
-    }
-
-    #[test]
-    fn css_centres_the_view_more_button() {
-        let css = css();
-        assert!(css.contains(".footer-actions"));
-        assert!(css.contains("padding-bottom: 0 !important"));
-        assert!(css.contains(".page-body"));
-        assert!(css.contains("padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important"));
-    }
-
-    #[test]
-    fn css_drops_the_closing_notification_rule_without_view_more() {
-        let css = css();
-        assert!(css.contains(
-            ".notifications-body:not(.has-more) .notifications-list > .briefing-entry:last-child"
-        ));
-        assert!(css.contains("border-bottom: none !important"));
     }
 
     #[test]
