@@ -58,6 +58,11 @@ brew upgrade --cask boring-signal-desktop
 Uninstall with `brew uninstall --cask boring-signal-desktop`; add `--zap` to
 remove the app's local web data as well.
 
+The builds are not notarized, and the DMG carries the download quarantine
+marker, so the first launch may fail with a "damaged" warning that offers to
+move the app to the Trash. Remove the marker as described under
+[Direct download](#direct-download) and launch again.
+
 ### Direct download
 
 Download `boring-signal_<version>_aarch64.dmg` from
